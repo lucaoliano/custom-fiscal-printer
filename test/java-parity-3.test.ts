@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
-import { CustomFiscalPrinter } from '../src/client/fiscal-printer';
-import { MockTransport, MockHandler } from '../src/transports/mock.transport';
-import { CustomOperationNotAllowedError, CustomFiscalError } from '../src/errors';
-import { PrinterStatusUpdateEvent } from '../src/types';
+import { CustomFiscalPrinter } from '../src/client/fiscal-printer.js';
+import { MockTransport, type MockHandler } from '../src/transports/mock.transport.js';
+import { CustomOperationNotAllowedError, CustomFiscalError } from '../src/errors.js';
+import { type PrinterStatusUpdateEvent } from '../src/types.js';
 
 const RT_IN_SERVICE = '0'.repeat(25) + '1' + '0'.repeat(7) + '0' + '00';
 const RT_NOT_IN_SERVICE = '0'.repeat(25) + '0' + '0'.repeat(7) + '0' + '00';
@@ -19,9 +19,10 @@ function setup(handler?: MockHandler, opts: Record<string, unknown> = {}) {
     headerLineDelayMs: 0,
     ...opts
   });
-  const calls: Array<[string, number]> = [];
+  const calls: [string, number][] = [];
   const orig = printer.executeCommand.bind(printer);
-  printer.executeCommand = async (command: string, timeoutMs: number = 8000) => {
+  // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- il default 8000 e' parte del contratto: i chiamanti interni omettono timeoutMs
+  printer.executeCommand = async (command: string, timeoutMs = 8000) => {
     calls.push([command, timeoutMs]);
     return orig(command, timeoutMs);
   };
@@ -329,7 +330,7 @@ describe('E: monitoraggio sensori (CheckStatusThread / UpdatePrinterStaus)', () 
     await printer.connect();
     // UpdatePrinterStaus(true): tutti i gruppi segnalati al primo giro
     assert.deepStrictEqual(events.map((e) => e.code), [12, 26, 23]);
-    assert.strictEqual(events[0].name, 'COVER_OK');
+    assert.strictEqual(events[0]!.name, 'COVER_OK');
     await sleep(40);
     assert.strictEqual(events.length, 3); // nessuna transizione
     assert.ok(polls > 2);
@@ -338,7 +339,7 @@ describe('E: monitoraggio sensori (CheckStatusThread / UpdatePrinterStaus)', () 
     status = '10100'; // coperchio aperto, carta quasi finita
     await sleep(40);
     assert.deepStrictEqual(events.map((e) => e.code), [11, 25]);
-    assert.strictEqual(events[0].status.coverOpen, true);
+    assert.strictEqual(events[0]!.status.coverOpen, true);
 
     events.length = 0;
     status = '10011'; // carta ok, giornale quasi finito + finito (22 poi 21)
@@ -523,7 +524,7 @@ describe('I: resetPrinter, rami non RX (endFiscalReceiptbyReset, getNotPayed)', 
     await printer.resetPrinter();
     const i = calls.findIndex((c) => c[0] === '310180100000000000');
     assert.deepStrictEqual(calls.slice(0, i + 1).map((c) => c[0]), ['1109', '1011', '1012', '1010', '310180100000000000']);
-    assert.strictEqual(calls[i][1], 15000);
+    assert.strictEqual(calls[i]![1], 15000);
     assert.deepStrictEqual(calls.slice(i + 1), [
       ['3010104POS1', 10000],
       ['3010105Mario', 10000],

@@ -2,24 +2,25 @@
  * CustomFiscalPrinter - Modulo Node.js & TypeScript per Stampanti Fiscali Custom
  */
 
-export { CustomFiscalPrinter, formatJavaPad5, getCmdTimeoutMs } from './client/fiscal-printer';
-export { Mutex } from './utils/mutex';
+export { CustomFiscalPrinter, formatJavaPad5, getCmdTimeoutMs } from './client/fiscal-printer.js';
+export { Mutex } from './utils/mutex.js';
 
 // Trasporti
-export { ITransport } from './transports/transport.interface';
-export { TcpTransport } from './transports/tcp.transport';
-export { SerialTransport } from './transports/serial.transport';
-export { MockTransport, MockHandler } from './transports/mock.transport';
-export { ReconnectingTransport, ReconnectOptions } from './transports/reconnecting.transport';
+export { type ITransport, type ReadRequest } from './transports/transport.interface.js';
+export { TcpTransport } from './transports/tcp.transport.js';
+export { SerialTransport } from './transports/serial.transport.js';
+export { MockTransport, type MockHandler, type MockTransportOptions } from './transports/mock.transport.js';
+export { ReconnectingTransport, type ReconnectOptions } from './transports/reconnecting.transport.js';
 
 // Protocollo e formattazione
+export { parseCommandCfg, CUSTOM_DLL_RESPONSE_LENGTHS } from './protocol/custom-dll.js';
 export {
   calculateChecksum,
   buildFrame,
   parseResponse,
-  ParsedFrame
-} from './protocol/frame';
-export { Esc, ESC, parseEscSequenceLine, FormattedPrintLine, EscOp, EscFilterMode, EscParseOptions, EscBarcodeOptions } from './protocol/esc-sequences';
+  type ParsedFrame
+} from './protocol/frame.js';
+export { Esc, ESC, parseEscSequenceLine, type FormattedPrintLine, type EscOp, type EscFilterMode, type EscParseOptions, type EscBarcodeOptions } from './protocol/esc-sequences.js';
 export {
   replaceEuroCharacter,
   sanitizeText,
@@ -33,46 +34,46 @@ export {
   formatNumberPad,
   formatQty,
   formatSinglePrice
-} from './utils/formatters';
+} from './utils/formatters.js';
 
 // Tipi e opzioni
 export {
-  ConnectionOptions,
-  TcpConnectionOptions,
-  SerialConnectionOptions,
-  MockConnectionOptions,
-  PrinterStatus,
-  RTStatus,
-  PrinterCapabilities,
-  RTConnectionStatus,
-  DGFEInfo,
-  FiscalItem,
-  AdjustmentType,
-  ItemAdjustment,
-  FiscalPayment,
-  FiscalReceiptOptions,
-  DocumentReference,
-  RefundOptions,
-  VoidOptions,
-  InvoiceOptions,
-  InvoiceReceiptOptions,
-  DocumentEmissionResult,
-  RtDocumentOptions,
-  BeginReceiptResult,
-  PrinterStatusUpdateEvent,
-  ItemVoid,
-  AdjustmentKind,
-  NonFiscalOptions,
-  TextAlignment,
-  TextStyle,
-  BarcodeType,
-  BarcodeOptions,
-  ErrorPolicy,
-  ChecksumPolicy,
-  PrinterLogger,
-  PrinterOptions
-} from './types';
-export { isIgnoredByJavaDriver } from './client/fiscal-printer';
+  type ConnectionOptions,
+  type TcpConnectionOptions,
+  type SerialConnectionOptions,
+  type MockConnectionOptions,
+  type PrinterStatus,
+  type RTStatus,
+  type PrinterCapabilities,
+  type RTConnectionStatus,
+  type DGFEInfo,
+  type FiscalItem,
+  type AdjustmentType,
+  type ItemAdjustment,
+  type FiscalPayment,
+  type FiscalReceiptOptions,
+  type DocumentReference,
+  type RefundOptions,
+  type VoidOptions,
+  type InvoiceOptions,
+  type InvoiceReceiptOptions,
+  type DocumentEmissionResult,
+  type RtDocumentOptions,
+  type BeginReceiptResult,
+  type PrinterStatusUpdateEvent,
+  type ItemVoid,
+  type AdjustmentKind,
+  type NonFiscalOptions,
+  type TextAlignment,
+  type TextStyle,
+  type BarcodeType,
+  type BarcodeOptions,
+  type ErrorPolicy,
+  type ChecksumPolicy,
+  type PrinterLogger,
+  type PrinterOptions
+} from './types.js';
+export { isIgnoredByJavaDriver } from './client/fiscal-printer.js';
 
 // Errori
 export {
@@ -82,6 +83,6 @@ export {
   CustomTimeoutError,
   CustomOperationNotAllowedError,
   CUSTOM_ERROR_DESCRIPTIONS,
-  CustomErrorKind,
+  type CustomErrorKind,
   classifyCustomError
-} from './errors';
+} from './errors.js';

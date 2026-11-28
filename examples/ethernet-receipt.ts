@@ -1,4 +1,4 @@
-import { CustomFiscalPrinter, Esc } from '../src';
+import { CustomFiscalError, CustomFiscalPrinter, Esc } from '../src/index.js';
 
 async function runEthernetExample() {
   const printer = new CustomFiscalPrinter({
@@ -98,9 +98,9 @@ async function runEthernetExample() {
     await printer.displayText('GRAZIE E ARRIVEDERCI');
 
     console.log('Scontrino fiscale emesso con successo!');
-  } catch (error: any) {
-    console.error('Errore durante la stampa:', error.message);
-    if (error.code) {
+  } catch (error: unknown) {
+    console.error('Errore durante la stampa:', error instanceof Error ? error.message : error);
+    if (error instanceof CustomFiscalError) {
       console.error(`Codice errore stampante: ${error.code} (${error.rawError})`);
     }
   } finally {
@@ -110,5 +110,5 @@ async function runEthernetExample() {
 }
 
 if (require.main === module) {
-  runEthernetExample();
+  void runEthernetExample();
 }

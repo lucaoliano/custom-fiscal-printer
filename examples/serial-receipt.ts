@@ -1,4 +1,4 @@
-import { CustomFiscalPrinter } from '../src';
+import { CustomFiscalPrinter } from '../src/index.js';
 
 async function runSerialExample() {
   // Configurazione per collegamento USB Virtual COM o Seriale RS232
@@ -35,13 +35,13 @@ async function runSerialExample() {
 
     await printer.openDrawer();
     console.log('Scontrino emesso!');
-  } catch (error: any) {
-    console.error('Errore:', error.message);
+  } catch (error: unknown) {
+    console.error('Errore:', error instanceof Error ? error.message : error);
   } finally {
     await printer.disconnect();
   }
 }
 
 if (require.main === module) {
-  runSerialExample();
+  void runSerialExample();
 }

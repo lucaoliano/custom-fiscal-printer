@@ -11,6 +11,6 @@ export {
   type EmulatorReply,
   type EmulatorSnapshot,
   type Fault
-} from './emulator';
-export { EmulatorTransport, replyFrame, type EmulatorTransportOptions } from './transport';
-export { startEmulatorServer, type EmulatorServer, type EmulatorServerOptions } from './server';
+} from './emulator.js';
+export { dllReplyBytes, EmulatorTransport, replyBytes, replyFrame, type EmulatorTransportOptions } from './transport.js';
+export { startEmulatorServer, type EmulatorServer, type EmulatorServerOptions } from './server.js';

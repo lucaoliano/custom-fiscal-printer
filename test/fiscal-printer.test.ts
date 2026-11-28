@@ -1,9 +1,10 @@
 import { describe, it, beforeEach } from 'node:test';
 import * as assert from 'node:assert';
-import { CustomFiscalPrinter } from '../src/client/fiscal-printer';
-import { MockTransport } from '../src/transports/mock.transport';
-import { CustomFiscalError } from '../src/errors';
-import { Esc } from '../src/protocol/esc-sequences';
+import { CustomFiscalPrinter } from '../src/client/fiscal-printer.js';
+import { MockTransport } from '../src/transports/mock.transport.js';
+import { CustomFiscalError } from '../src/errors.js';
+import { Esc } from '../src/protocol/esc-sequences.js';
+import { buildFrame } from '../src/protocol/frame.js';
 
 describe('CustomFiscalPrinter Client Lifecycle Tests', () => {
   let mock: MockTransport;
@@ -53,6 +54,7 @@ describe('CustomFiscalPrinter Client Lifecycle Tests', () => {
 
     const rt = await printer.getRTStatus();
     assert.strictEqual(rt.isRT, true);
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- il test verifica l'alias deprecato rtMode (parita' Java)
     assert.strictEqual(rt.rtMode, 3);
     assert.strictEqual(rt.trainingMode, true);
   });
@@ -325,5 +327,32 @@ describe('CustomFiscalPrinter Client Lifecycle Tests', () => {
     });
     const sn = await printer.directIO('1008');
     assert.strictEqual(sn, 'STMTE999999');
+  });
+});
+
+describe('Risposta ERR00 (codice 0)', () => {
+  const options = { statusPolling: false, identifyOnConnect: false, autoIdentify: false, errorPolicy: 'strict' } as const;
+
+  it('CUSTOM: ERR00 resta codice 0 (non diventa 99) e non interroga 1015', async () => {
+    const mock = new MockTransport();
+    const printer = new CustomFiscalPrinter(mock, options);
+    await printer.connect();
+    mock.queueResponse(buildFrame('ERR00', 1));
+    await assert.rejects(
+      printer.executeCommand('1109'),
+      (e: unknown) => e instanceof CustomFiscalError && e.code === 0
+    );
+    assert.deepStrictEqual(mock.sentCommands, ['1109'], 'solo l’errore 99 fa leggere il codice esteso con 1015');
+  });
+
+  it('CUSTOM DLL: NAK + ERR00 resta codice 0', async () => {
+    const mock = new MockTransport(undefined, { protocol: 'custom-dll' });
+    const printer = new CustomFiscalPrinter(mock, { ...options, protocol: 'custom-dll' });
+    await printer.connect();
+    mock.queueResponse(Buffer.from([0x15, ...Buffer.from('ERR00', 'latin1')]));
+    await assert.rejects(
+      printer.executeCommand('1109'),
+      (e: unknown) => e instanceof CustomFiscalError && e.code === 0
+    );
   });
 });

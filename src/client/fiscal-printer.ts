@@ -1,33 +1,34 @@
 import {
-  ChecksumPolicy,
-  ConnectionOptions,
-  ErrorPolicy,
-  PrinterLogger,
-  PrinterCapabilities,
-  PrinterOptions,
-  FiscalItem,
-  FiscalPayment,
-  FiscalReceiptOptions,
-  BeginReceiptResult,
-  DocumentEmissionResult,
-  PrinterStatusUpdateEvent,
-  InvoiceOptions,
-  InvoiceReceiptOptions,
-  ItemVoid,
-  ItemAdjustment,
-  NonFiscalOptions,
-  PrinterStatus,
-  RefundOptions,
-  RtDocumentOptions,
-  RTStatus,
-  VoidOptions
-} from '../types';
-import { ITransport } from '../transports/transport.interface';
-import { TcpTransport } from '../transports/tcp.transport';
-import { SerialTransport } from '../transports/serial.transport';
-import { MockTransport } from '../transports/mock.transport';
-import { ReconnectingTransport } from '../transports/reconnecting.transport';
-import { buildFrame, ParsedFrame, parseResponse } from '../protocol/frame';
+  type ChecksumPolicy,
+  type ConnectionOptions,
+  type ErrorPolicy,
+  type PrinterLogger,
+  type PrinterCapabilities,
+  type PrinterOptions,
+  type FiscalItem,
+  type FiscalPayment,
+  type FiscalReceiptOptions,
+  type BeginReceiptResult,
+  type DocumentEmissionResult,
+  type PrinterStatusUpdateEvent,
+  type InvoiceOptions,
+  type InvoiceReceiptOptions,
+  type ItemVoid,
+  type ItemAdjustment,
+  type NonFiscalOptions,
+  type PrinterStatus,
+  type RefundOptions,
+  type RtDocumentOptions,
+  type RTStatus,
+  type VoidOptions
+} from '../types.js';
+import { type ITransport } from '../transports/transport.interface.js';
+import { TcpTransport } from '../transports/tcp.transport.js';
+import { SerialTransport } from '../transports/serial.transport.js';
+import { MockTransport } from '../transports/mock.transport.js';
+import { ReconnectingTransport } from '../transports/reconnecting.transport.js';
+import { buildFrame, type ParsedFrame, parseResponse } from '../protocol/frame.js';
+import { buildResponseTable, commandKey, DLL_DATA_DEPENDENCIES, parseDllResponse } from '../protocol/custom-dll.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter } from 'node:events';
 import {
@@ -36,8 +37,8 @@ import {
   CustomOperationNotAllowedError,
   CustomProtocolError,
   CustomTimeoutError
-} from '../errors';
-import { Mutex } from '../utils/mutex';
+} from '../errors.js';
+import { Mutex } from '../utils/mutex.js';
 import {
   formatDateDDMMYY,
   formatDepartment,
@@ -50,8 +51,8 @@ import {
   formatSinglePrice,
   formatVat,
   sanitizeText
-} from '../utils/formatters';
-import { EscFilterMode, parseEscSequenceLine } from '../protocol/esc-sequences';
+} from '../utils/formatters.js';
+import { type EscFilterMode, parseEscSequenceLine } from '../protocol/esc-sequences.js';
 
 /** Comandi su cui il driver Java propaga SEMPRE l'errore 5: vendite, pagamenti, non pagato. */
 const ERR05_ALWAYS_RAISED_PREFIXES = ['3301', '3004', '3007', '3005'];
@@ -103,6 +104,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 /** Valida il codice lotteria: esattamente 8 caratteri alfanumerici (restituito maiuscolo). */
 function normalizeLotteryCode(code: string): string {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-conversion -- guardia runtime: chiamanti JS possono passare un numero
   const clean = sanitizeText(String(code), 'Codice lotteria').trim().toUpperCase();
   if (!/^[A-Z0-9]{8}$/.test(clean)) {
     throw new RangeError('Codice lotteria: devono essere esattamente 8 caratteri alfanumerici');
@@ -133,6 +135,7 @@ function formatLen3Description(text: string, maxLen: number): string {
 
 /** `splitStr` del driver Java: token separati da CR/LF (le righe vuote sono scartate). */
 function splitLines(text: string): string[] {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
   return (text ?? '').split(/[\r\n]+/).filter((l) => l.length > 0);
 }
 
@@ -206,7 +209,7 @@ export function getCmdTimeoutMs(command: string): number {
   const p = command.substring(0, 4);
   if (p === '8001' || p === '8002' || p === '8003' || p === '8005') return 1800000;
   if (p === '9102' || p === '3023') return 15000;
-  if (command.indexOf('8006') === 0) return 180000;
+  if (command.startsWith('8006')) return 180000;
   return 10000;
 }
 
@@ -269,15 +272,16 @@ function singleDigit(data: string): number | null {
  * await printer.disconnect();
  * ```
  */
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- merge classe/interfaccia intenzionale per tipizzare gli eventi di EventEmitter (API pubblica)
 export interface CustomFiscalPrinter {
+  /** `statusUpdate`; `reconnected`: il canale è stato riaperto dopo una caduta o un timeout, lo stato del documento sulla stampante è da rileggere. */
   on(event: 'statusUpdate', listener: (e: PrinterStatusUpdateEvent) => void): this;
-  once(event: 'statusUpdate', listener: (e: PrinterStatusUpdateEvent) => void): this;
-  off(event: 'statusUpdate', listener: (e: PrinterStatusUpdateEvent) => void): this;
-  emit(event: 'statusUpdate', e: PrinterStatusUpdateEvent): boolean;
-  /** Il canale è stato riaperto dopo una caduta o un timeout: lo stato del documento sulla stampante è da rileggere. */
   on(event: 'reconnected', listener: () => void): this;
+  once(event: 'statusUpdate', listener: (e: PrinterStatusUpdateEvent) => void): this;
   once(event: 'reconnected', listener: () => void): this;
+  off(event: 'statusUpdate', listener: (e: PrinterStatusUpdateEvent) => void): this;
   off(event: 'reconnected', listener: () => void): this;
+  emit(event: 'statusUpdate', e: PrinterStatusUpdateEvent): boolean;
   emit(event: 'reconnected'): boolean;
 }
 
@@ -294,7 +298,7 @@ interface RtDocState {
 }
 
 /** Codici `StatusUpdateEvent` del driver Java. */
-const STATUS_EVENT_NAMES: Record<number, string> = {
+const STATUS_EVENT_NAMES = {
   11: 'COVER_OPEN',
   12: 'COVER_OK',
   21: 'JRN_EMPTY',
@@ -303,11 +307,12 @@ const STATUS_EVENT_NAMES: Record<number, string> = {
   24: 'REC_EMPTY',
   25: 'REC_NEAREMPTY',
   26: 'REC_PAPEROK'
-};
+} as const;
 
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- vedi interfaccia omonima sopra
 export class CustomFiscalPrinter extends EventEmitter {
   private transport: ITransport;
-  private counter: number = 1;
+  private counter = 1;
   /** Serializza write+read sul canale (una sola richiesta in volo alla volta). */
   private readonly wireMutex = new Mutex();
   /** Lock di transazione: tiene fuori i comandi esterni mentre una sequenza è in corso. */
@@ -315,7 +320,7 @@ export class CustomFiscalPrinter extends EventEmitter {
   /** Rileva se il flusso asincrono corrente è dentro una transazione/operazione atomica di questa istanza. */
   private readonly txContext = new AsyncLocalStorage<true>();
   /** Lunghezza descrizione articolo: 22 di default, 44 sulle stampanti RX dopo `identify()` (come Java). */
-  public descriptionLength: number = 22;
+  public descriptionLength = 22;
   private caps: PrinterCapabilities = defaultCapabilities();
   private identified = false;
   /** Ultimo stato "giornata aperta" letto con `1010` (come `DayOpened` del driver Java). */
@@ -326,7 +331,15 @@ export class CustomFiscalPrinter extends EventEmitter {
   private readonly errorPolicy: ErrorPolicy;
   private readonly checksumPolicy: ChecksumPolicy;
   private readonly logger?: PrinterLogger;
+  private readonly protocol: 'custom' | 'custom-dll';
+  private readonly dllIdleMs: number;
+  private readonly dllStrictLength: boolean;
+  /** Lunghezze delle risposte CUSTOM DLL (tabella interna + `commandTable`). */
+  private readonly dllTable: Record<string, number>;
+  /** Avvisi CUSTOM DLL già emessi (una sola volta per chiave). */
+  private readonly dllWarned = new Set<string>();
   private readonly pendingOperationDelayMs: number;
+  private readonly fusionZReport?: () => Promise<number>;
   private readonly checkTotal: boolean;
   private readonly stateChecks: boolean;
   private readonly identifyOnConnect: boolean;
@@ -385,7 +398,12 @@ export class CustomFiscalPrinter extends EventEmitter {
     this.errorPolicy = printerOptions.errorPolicy ?? 'java';
     this.checksumPolicy = printerOptions.checksumPolicy ?? 'warn';
     this.logger = printerOptions.logger;
+    this.protocol = printerOptions.protocol ?? 'custom';
+    this.dllIdleMs = printerOptions.dllIdleMs ?? 150;
+    this.dllStrictLength = printerOptions.dllStrictLength ?? false;
+    this.dllTable = buildResponseTable(printerOptions.commandTable);
     this.pendingOperationDelayMs = printerOptions.pendingOperationDelayMs ?? 2000;
+    this.fusionZReport = printerOptions.fusionZReport;
     this.autoIdentify = printerOptions.autoIdentify ?? true;
     this.identifyOnConnect = this.autoIdentify && (printerOptions.identifyOnConnect ?? true);
     const sp = printerOptions.statusPolling;
@@ -395,8 +413,8 @@ export class CustomFiscalPrinter extends EventEmitter {
     this.stateChecks = printerOptions.documentStateChecks ?? true;
     this.headerLineDelayMs = printerOptions.headerLineDelayMs ?? 1200;
     this.deleteEmptyHeaderLines = printerOptions.deleteEmptyHeaderLines ?? false;
-    if ('connect' in optionsOrTransport && typeof (optionsOrTransport as ITransport).connect === 'function') {
-      this.transport = optionsOrTransport as ITransport;
+    if ('connect' in optionsOrTransport && typeof (optionsOrTransport).connect === 'function') {
+      this.transport = optionsOrTransport;
     } else {
       const opts = optionsOrTransport as ConnectionOptions;
       switch (opts.type) {
@@ -418,7 +436,7 @@ export class CustomFiscalPrinter extends EventEmitter {
           );
           break;
         case 'mock':
-          this.transport = new MockTransport();
+          this.transport = new MockTransport(undefined, { protocol: this.protocol });
           break;
         default:
           throw new Error('Tipo di connessione non valido');
@@ -427,7 +445,7 @@ export class CustomFiscalPrinter extends EventEmitter {
         this.transport = new ReconnectingTransport(
           this.transport,
           opts.reconnect === true ? {} : opts.reconnect,
-          () => this.onTransportReconnected()
+          () => { this.onTransportReconnected(); }
         );
       }
     }
@@ -510,6 +528,7 @@ export class CustomFiscalPrinter extends EventEmitter {
     this.pollTimer = setInterval(() => {
       void this.pollTick();
     }, this.statusPollIntervalMs);
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- `unref` puo' mancare con timer fittizi/ambienti non Node
     this.pollTimer.unref?.();
   }
 
@@ -570,7 +589,7 @@ export class CustomFiscalPrinter extends EventEmitter {
     const d = res.data;
     if (d.length < 1) return;
     const cur = { ...this.oldSensors };
-    cur.cover = d.charAt(0) === '1';
+    cur.cover = d.startsWith('1');
     if (d.length > 1) cur.recEmpty = d.charAt(1) === '1';
     if (d.length > 2) {
       cur.recNear = d.charAt(2) === '1';
@@ -579,14 +598,14 @@ export class CustomFiscalPrinter extends EventEmitter {
     }
     const old = this.oldSensors;
     const status: PrinterStatus = {
-      coverOpen: d.length > 0 && d.charAt(0) === '1',
+      coverOpen: d.length > 0 && d.startsWith('1'),
       paperEmpty: d.length > 1 && d.charAt(1) === '1',
       paperNearEnd: d.length > 2 && d.charAt(2) === '1',
       journalEmpty: d.length > 3 && d.charAt(3) === '1',
       journalNearEnd: d.length > 4 && d.charAt(4) === '1',
       rawStatus: d
     };
-    const fire = (code: number) => {
+    const fire = (code: keyof typeof STATUS_EVENT_NAMES) => {
       try {
         this.emit('statusUpdate', { code, name: STATUS_EVENT_NAMES[code], status });
       } catch (e) {
@@ -627,7 +646,7 @@ export class CustomFiscalPrinter extends EventEmitter {
    * @throws {CustomFiscalError} Se la stampante risponde con un codice di errore ERxx/ERRxx
    * @throws {CustomTimeoutError} Se la stampante non risponde entro il tempo limite
    */
-  async executeCommand(command: string, timeoutMs: number = 8000): Promise<ParsedFrame> {
+  async executeCommand(command: string, timeoutMs = 8000): Promise<ParsedFrame> {
     return this.atomic(() => this.wireMutex.runExclusive(() => this.executeCommandLocked(command, timeoutMs)));
   }
 
@@ -691,6 +710,7 @@ export class CustomFiscalPrinter extends EventEmitter {
   }
 
   private async exchangeUnsafe(command: string, timeoutMs: number, markSent: () => void): Promise<ParsedFrame> {
+    if (this.protocol === 'custom-dll') return this.exchangeDll(command, timeoutMs, markSent);
     const sentCounter = this.nextCounter();
     const frame = buildFrame(command, sentCounter);
 
@@ -744,6 +764,56 @@ export class CustomFiscalPrinter extends EventEmitter {
     }
   }
 
+  /**
+   * Scambio CUSTOM DLL (sperimentale): richiesta con contatore 00 e senza NUL, risposta `ACK + dati` / `NAK + ERRnn`
+   * senza contatore ne' checksum (una risposta in ritardo non e' quindi riconoscibile).
+   */
+  private async exchangeDll(command: string, timeoutMs: number, markSent: () => void): Promise<ParsedFrame> {
+    const key = commandKey(command);
+    const expected = this.dllTable[key];
+    const frame = buildFrame(command, 0, '0', { trailingNul: false });
+
+    this.transport.flush?.();
+    this.logger?.debug?.(`TX ${frame.toString('hex')}`, { command, counter: 0 });
+    await this.transport.write(frame);
+    markSent();
+
+    let raw: Buffer;
+    try {
+      raw = await this.transport.read(timeoutMs, { kind: 'dll', dataLength: expected, idleMs: this.dllIdleMs, strictLength: this.dllStrictLength });
+    } catch (e) {
+      if (e instanceof CustomTimeoutError && !e.command) {
+        throw new CustomTimeoutError(e.message, timeoutMs, command);
+      }
+      throw e;
+    }
+    this.logger?.debug?.(`RX ${raw.toString('hex')}`, { command });
+    const parsed = parseDllResponse(raw);
+    if (!parsed.isError) {
+      if (expected === undefined) {
+        this.warnOnce(`unknown:${key}`, 'Lunghezza risposta non nota per il comando CUSTOM DLL: lettura fino a pausa', { command: key });
+      } else if (parsed.data.length !== expected) {
+        // una volta per (comando, lunghezza ricevuta): il polling di stato non deve riempire il log
+        this.warnOnce(`len:${key}:${parsed.data.length}`, 'Lunghezza risposta diversa dalla tabella CUSTOM DLL', {
+          command: key,
+          expected,
+          received: parsed.data.length
+        });
+      }
+      const impact = DLL_DATA_DEPENDENCIES[key];
+      if (impact && parsed.data.length === 0) {
+        this.warnOnce(`empty:${key}`, `${key} vuoto: ${impact}`, { command: key });
+      }
+    }
+    return parsed;
+  }
+
+  private warnOnce(id: string, message: string, meta?: Record<string, unknown>): void {
+    if (this.dllWarned.has(id)) return;
+    this.dllWarned.add(id);
+    this.logger?.warn?.(message, meta);
+  }
+
   private async executeCommandLocked(command: string, timeoutMs: number): Promise<ParsedFrame> {
     const parsed = await this.exchange(command, timeoutMs);
 
@@ -791,7 +861,7 @@ export class CustomFiscalPrinter extends EventEmitter {
     const data = res.data;
 
     return {
-      coverOpen: data.length > 0 && data.charAt(0) === '1',
+      coverOpen: data.length > 0 && data.startsWith('1'),
       paperEmpty: data.length > 1 && data.charAt(1) === '1',
       paperNearEnd: data.length > 2 && data.charAt(2) === '1',
       journalEmpty: data.length > 3 && data.charAt(3) === '1',
@@ -833,6 +903,8 @@ export class CustomFiscalPrinter extends EventEmitter {
     return {
       isRT,
       inService,
+      // Campo deprecato ma ancora parte dell'API pubblica: va comunque valorizzato
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       rtMode: isRT ? (inService ? 3 : 2) : 0,
       trainingMode: data.length >= 34 && data.charAt(33) === '1',
       serialRt: field(0, 1, ''),
@@ -898,7 +970,7 @@ export class CustomFiscalPrinter extends EventEmitter {
   /** Port di `ReadPrinterModel` del driver Java (verificato sul bytecode). */
   private async readPrinterModel(caps: PrinterCapabilities): Promise<void> {
     const r13 = await this.executeCommand('1013', 10000);
-    if (r13.data.indexOf('NCR 130A') !== -1) {
+    if (r13.data.includes('NCR 130A')) {
       caps.rxPrinter = true;
       caps.descriptionLength = 44;
       caps.messageLength42 = 56;
@@ -1041,7 +1113,7 @@ export class CustomFiscalPrinter extends EventEmitter {
     await this.atomic(async () => {
       await this.assertPrinterReady('setDate');
       const res = await this.executeCommand(cmd);
-      if (res.data.charAt(0) === '1') {
+      if (res.data.startsWith('1')) {
         await this.executeCommand(cmd); // conferma
       }
     });
@@ -1086,6 +1158,7 @@ export class CustomFiscalPrinter extends EventEmitter {
       zNum: formatNumberPad(o.docRef.zReport, 4),
       ticketNum: formatNumberPad(o.docRef.ticketNumber, 4),
       ticketDate: formatDateDDMMYY(o.docRef.date),
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition, @typescript-eslint/no-unnecessary-type-conversion -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
       deviceId: String(o.deviceSerial ?? ''),
       noPreview: o.noPreview === true
     };
@@ -1140,6 +1213,7 @@ export class CustomFiscalPrinter extends EventEmitter {
     await this.withPollingPaused(async () => {
       if (!this.dayOpenedCache) {
         await this.getDayOpened();
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- `dayOpenedCache` e' aggiornata da getDayOpened(): TS non vede la mutazione
         if (this.dayOpenedCache) await this.readRTLogicalStatus();
       }
     });
@@ -1273,11 +1347,13 @@ export class CustomFiscalPrinter extends EventEmitter {
 
   /** Valida i dati fattura come `beginFiscalReceipt` (tipo 6) del driver Java: errori = JPOS 106 (RangeError). */
   private validateInvoice(inv: InvoiceReceiptOptions): { number: string; taxId: string; customerLines: string[] } {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
     const number = String(inv.number ?? '');
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition, @typescript-eslint/no-unnecessary-type-conversion -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
     const taxId = String(inv.taxId ?? '');
     if (number.length === 0) throw new RangeError('Numero fattura: formato errato (vuoto)');
     if (taxId.length === 0) throw new RangeError('Conto IVA: formato errato (vuoto)');
-    if (number.indexOf('$') !== -1) throw new RangeError('Numero fattura: carattere $ non consentito');
+    if (number.includes('$')) throw new RangeError('Numero fattura: carattere $ non consentito');
     let n = number;
     if (n.startsWith('§')) {
       if (n.length > 6) n = n.substring(0, 7);
@@ -1308,7 +1384,7 @@ export class CustomFiscalPrinter extends EventEmitter {
   private lotteryCodeDesc(): string {
     const l = this.pseudoLottery.length;
     if (l === 0) return '';
-    return (l < 10 ? '0' + l : '' + l) + this.pseudoLottery;
+    return (l < 10 ? `0${l}` : String(l)) + this.pseudoLottery;
   }
 
   /**
@@ -1375,7 +1451,7 @@ export class CustomFiscalPrinter extends EventEmitter {
    * se `!b`, la procedura termina. Poi legge `1012` e imposta stato/fase (`bRestoStep`, `bOnlyCut`).
    * Risposte vuote o troppo corte (< 2 caratteri di dati) terminano senza leggere `1012`. (Il ramo NCR130A con `checkNFTicket` e' codice morto nel driver Java: flag sempre false, non portato per scelta.)
    */
-  private async refreshStep(a: boolean = true, b: boolean = true): Promise<void> {
+  private async refreshStep(a = true, b = true): Promise<void> {
     const r11 = await this.executeCommand('1011');
     if (r11.data.length < 2) return; // Java: resp.length() <= 2 -> fine, senza leggere 1012
     if (r11.data.charAt(1) === '1') {
@@ -1386,7 +1462,7 @@ export class CustomFiscalPrinter extends EventEmitter {
     this.nonFiscalOpen = false;
     this.printerState = 1;
     if (!this.fiscalOpen || a) {
-      if (r11.data.charAt(0) === '0') {
+      if (r11.data.startsWith('0')) {
         this.fiscalOpen = false;
         this.printerState = 1;
         if (!b) return;
@@ -1441,10 +1517,12 @@ export class CustomFiscalPrinter extends EventEmitter {
 
   /** Righe stampate PRIMA della prossima operazione di vendita (proprieta' `PreLine` del driver Java; consumata e azzerata). */
   setPreLine(text: string): void {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
     this.preLineText = text ?? '';
   }
   /** Righe stampate DOPO la prossima operazione di vendita (proprieta' `PostLine` del driver Java; consumata e azzerata). */
   setPostLine(text: string): void {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
     this.postLineText = text ?? '';
   }
 
@@ -1491,8 +1569,8 @@ export class CustomFiscalPrinter extends EventEmitter {
     let data = sanitizeText(rawData, 'Dati barcode');
     let hri = '0';
     let strip = false;
-    if (data.indexOf('{hri:1}') !== -1 || data.indexOf('{HRI:1}') !== -1) { hri = '2'; strip = true; }
-    if (data.indexOf('{hri:0}') !== -1 || data.indexOf('{HRI:0}') !== -1) { hri = '0'; strip = true; }
+    if (data.includes('{hri:1}') || data.includes('{HRI:1}')) { hri = '2'; strip = true; }
+    if (data.includes('{hri:0}') || data.includes('{HRI:0}')) { hri = '0'; strip = true; }
     if (strip) data = data.substring(7);
     if (!(type >= '1' && type <= '9' && type.length === 1)) return; // tipo non valido: Java non invia nulla
     const cap = cmd === '3025' ? 190 : 248;
@@ -1664,6 +1742,7 @@ export class CustomFiscalPrinter extends EventEmitter {
    * cliente (`3010C`). Dopo il pagamento legge `1011`/`1012` (se la fase di resto non e' ancora nota) e stampa PostLine.
    */
   async printRecTotal(payment: FiscalPayment): Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- la stringa vuota deve ricadere sul default (|| e' voluto)
     const descText = payment.description || 'Contanti';
     const strPrice = formatPrice(payment.amountInCents);
 
@@ -1784,7 +1863,7 @@ export class CustomFiscalPrinter extends EventEmitter {
    * Annulla l'intero scontrino fiscale in corso PRIMA del pagamento.
    * Comando Custom: `30018` + descrizione dinamica (max `descriptionLength`) + `000000000`
    */
-  async printRecVoid(description: string = 'ANNULLO'): Promise<void> {
+  async printRecVoid(description = 'ANNULLO'): Promise<void> {
     formatDynamicDescription(description, this.descriptionLength);
     await this.atomic(async () => {
       this.guardNoNonFiscal('printRecVoid');
@@ -1819,6 +1898,7 @@ export class CustomFiscalPrinter extends EventEmitter {
   async printRecItemVoid(item: ItemVoid): Promise<void> {
     const desc0 = sanitizeText(item.description, 'Descrizione');
     const qty = formatQuantity(item.quantity ?? 1);
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- 0 deve ricadere su priceInCents (la forma ternaria e' voluta)
     const unit = formatPrice(item.unitPriceInCents ? item.unitPriceInCents : item.priceInCents);
     formatPrice(item.priceInCents);
     const { dept, vat } = this.splitVatInfo(item.vatInfo);
@@ -1855,6 +1935,7 @@ export class CustomFiscalPrinter extends EventEmitter {
    */
   async printRecRefund(refund: { description?: string; amountInCents: number; vatInfo?: number }): Promise<void> {
     const price = formatPrice(refund.amountInCents);
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- la stringa vuota deve ricadere sul default (|| e' voluto)
     const text = sanitizeText(refund.description || 'Recupero', 'Descrizione');
     await this.atomic(async () => {
       this.guardNoNonFiscal('printRecRefund');
@@ -1920,7 +2001,7 @@ export class CustomFiscalPrinter extends EventEmitter {
    * Annullo di rettifica articolo (`printRecItemAdjustmentVoid`): `31012` (sconto) / `31013` (maggiorazione)
    * + IVA(2 cifre; 10000..10030 -> reparto) + Descrizione dinamica + Importo(9). Errore 207 se nessun articolo. Timeout 8 s.
    */
-  async printRecItemAdjustmentVoid(kind: 'DISCOUNT' | 'MARKUP', description: string, amountInCents: number, vatInfo: number = 1): Promise<void> {
+  async printRecItemAdjustmentVoid(kind: 'DISCOUNT' | 'MARKUP', description: string, amountInCents: number, vatInfo = 1): Promise<void> {
     sanitizeText(description, 'Descrizione');
     const price = formatPrice(amountInCents);
     await this.atomic(async () => {
@@ -1959,27 +2040,37 @@ export class CustomFiscalPrinter extends EventEmitter {
    * Imposta codice lotteria / codice fiscale (`printRecTaxID`): `id` e' "lotteria", "codice fiscale" oppure
    * "lotteria|codice fiscale". Legge `1012`; ERR03/ERR05 = non consentito. Fase 1/4 (o 0 con scontrino aperto): invio
    * immediato (`3019` / `3010B`); fase 0 senza scontrino: conservato per il prossimo `beginFiscalReceipt`.
+   *
+   * Parita' Java: con "lotteria|codice fiscale" (entrambi non vuoti) si tiene solo la lotteria e il codice fiscale e'
+   * scartato, perche' uno scontrino con codice fiscale non partecipa alla lotteria; in questo caso viene emesso un
+   * `logger.warn` (senza i valori, che sono dati personali). I comandi inviati non cambiano.
    */
   async printRecTaxID(id: string): Promise<void> {
     const parts = this.splitStr2(sanitizeText(id, 'Identificativo'), '|');
+    // i token mancanti ('' qui) non vengono mai letti: servono solo con parts.length >= 1 / >= 2
+    const first = (parts[0] ?? '').trim();
+    const second = (parts[1] ?? '').trim();
     let lottery = '';
     let fiscal = '';
     if (parts.length === 1) {
-      parts[0] = parts[0].trim();
-      lottery = parts[0];
+      lottery = first;
       if (lottery.length === 8) {
-        lottery = parts[0];
+        lottery = first;
       } else if (lottery.length === 11 || lottery.length === 16) {
         fiscal = lottery;
         lottery = '';
       }
     }
     if (parts.length >= 2) {
-      parts[0] = parts[0].trim();
-      parts[1] = parts[1].trim();
       // Java: `if (p[0].length > 0) lottery = p[0]; else if (p[1].length > 0) fiscal = p[1]` (il secondo e' ignorato se c'e' la lotteria)
-      if (parts[0].length > 0) lottery = parts[0];
-      else if (parts[1].length > 0) fiscal = parts[1];
+      if (first.length > 0) lottery = first;
+      else if (second.length > 0) fiscal = second;
+      if (first.length > 0 && second.length > 0) {
+        this.logger?.warn?.(
+          'printRecTaxID: indicati sia il codice lotteria sia il codice fiscale; come nel driver Java il codice fiscale è scartato (uno scontrino con codice fiscale non partecipa alla lotteria)',
+          { lotteryLength: first.length, fiscalCodeLength: second.length }
+        );
+      }
     }
     await this.atomic(async () => {
       this.guardNoNonFiscal('printRecTaxID');
@@ -2021,10 +2112,10 @@ export class CustomFiscalPrinter extends EventEmitter {
    */
   private splitStr2(str: string, sep: string): string[] {
     let s = str;
-    if (s.indexOf(sep) === 0 && s.length > 2) s = ' ' + s;
+    if (s.startsWith(sep) && s.length > 2) s = ' ' + s;
     const tokens = s.split(sep).filter((t) => t.length > 0);
     if (tokens.length === 0) return [];
-    if (s.indexOf(sep) === 0) throw new RangeError('printRecTaxID: formato non valido');
+    if (s.startsWith(sep)) throw new RangeError('printRecTaxID: formato non valido');
     return tokens;
   }
 
@@ -2272,12 +2363,58 @@ export class CustomFiscalPrinter extends EventEmitter {
     await this.atomic(async () => {
       this.guardNoNonFiscal('printZReport');
       this.guardNoFiscal('printZReport');
+      await this.ensureIdentified();
+      if (this.caps.rxPrinterTiny) {
+        await this.printFusionZReport();
+        return;
+      }
       // polling sospeso come `bUpdateStatus = false` di Java (ripristinato anche in caso di errore)
       await this.withPollingPaused(async () => {
-        await this.executeCommand('2002', 180000); // Fino a 3 minuti per completamento e trasmissione
+        // Java: con PostLine impostato invia `20021` + formattaDescrizione(PostLine troncato a 22, 22);
+        // PostLine viene azzerato prima dell'invio (e quindi anche in caso di errore)
+        const post = this.postLineText;
+        this.postLineText = '';
+        const cmd = post ? `20021${formatDynamicDescription(post.substring(0, 22), 22)}` : '2002';
+        await this.executeCommand(cmd, 180000); // Fino a 3 minuti per completamento e trasmissione
         await this.waitPendingOperation();
         this.dayOpenedCache = false; // `DayOpened = false` dopo lo Z di Java
       });
+    });
+  }
+
+  /**
+   * Ramo `RXPrinterTiny` (Fusion) di `printZReport` del driver Java: niente `2002`, la chiusura è delegata
+   * all'utility RT di Custom tramite l'opzione `fusionZReport`.
+   *
+   * Java: `ClosePrinterPort` → `UtilityRT.ZReport()` → errore 114/208 se il codice è negativo →
+   * `UpdatePrinterStaus(true)` → `WaitPrinterPendigOperation`. Java non azzera `DayOpened` in questo ramo.
+   * Deviazione voluta: la connessione viene riaperta anche quando l'utility fallisce (Java la lascia chiusa).
+   */
+  private async printFusionZReport(): Promise<void> {
+    if (!this.fusionZReport) {
+      throw new CustomOperationNotAllowedError(
+        'Z-report Fusion: utility RT non disponibile (CeJRTZDll.dll not Loaded). Imposta l\'opzione fusionZReport.',
+        '2002',
+        114,
+        208
+      );
+    }
+    const hook = this.fusionZReport;
+    // il polling non può essere in volo: usa tryAcquire sullo stesso lock che qui è già tenuto da atomic()
+    await this.withPollingPaused(async () => {
+      await this.transport.close();
+      let ret: number;
+      try {
+        ret = await hook();
+      } finally {
+        await this.transport.connect();
+      }
+      this.logger?.debug?.(`UtilityRT ZReport() return ${ret}`);
+      if (ret < 0) {
+        throw new CustomOperationNotAllowedError(`utilityRT error ${ret}`, '2002', 114, 208);
+      }
+      await this.updatePrinterStatus(true);
+      await this.waitPendingOperation();
     });
   }
 
@@ -2647,8 +2784,9 @@ export class CustomFiscalPrinter extends EventEmitter {
    * @param text Testo della riga di intestazione
    * @param doubleWidth Se true usa la doppia larghezza (pitch `2`)
    */
-  async setHeaderLine(lineNumber: number, text: string, doubleWidth: boolean = false): Promise<void> {
+  async setHeaderLine(lineNumber: number, text: string, doubleWidth = false): Promise<void> {
     assertIntRange(lineNumber, 1, 9, 'Numero riga di intestazione');
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
     sanitizeText(parseEscSequenceLine(text ?? '', { mode: 'header' }).text, 'Riga di intestazione'); // validazione prima di qualsiasi comando
     await this.atomic(async () => {
       await this.ensureIdentified();
@@ -2658,6 +2796,7 @@ export class CustomFiscalPrinter extends EventEmitter {
       await this.assertPrinterReady('setHeaderLine');
       const pitch = doubleWidth ? '2' : '1';
       const lineDigit = String(lineNumber).substring(0, 1);
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
       const raw = text ?? '';
       if (raw.length === 0) {
         await this.executeCommand(`6302${lineDigit}${pitch}${formatDynamicDescription('', this.caps.messageLength)}`);
@@ -2836,16 +2975,21 @@ export class CustomFiscalPrinter extends EventEmitter {
   /** `1520`: servizi RT: Z [0], fatture [1], lotteria [2], backup Z [3], download firmware [4]. */
   async getRTServices(): Promise<{ z: string; invoices: string; lottery: string; zBackup: string; firmwareDownload: string; rawStatus: string }> {
     const d = (await this.executeCommand('1520', 10000)).data;
-    return { z: d[0] ?? '', invoices: d[1] ?? '', lottery: d[2] ?? '', zBackup: d[3] ?? '', firmwareDownload: d[4] ?? '', rawStatus: d };
+    return { z: d.charAt(0), invoices: d.charAt(1), lottery: d.charAt(2), zBackup: d.charAt(3), firmwareDownload: d.charAt(4), rawStatus: d };
   }
 
   /**
    * Stato di un documento (directIO -96014 del driver Java): `1517` + Z(4) + numero(4), timeout 90 s; carattere `data[8]`:
    * P in attesa (2), A accettato (0), R rifiutato (1), C/E o ERR05/errore con risposta corta sconosciuto (3).
    */
-  async getDocumentStatus(zReport: number | string, ticketNumber: number | string): Promise<{ code: 0 | 1 | 2 | 3; status: 'ACCEPTED' | 'REJECTED' | 'PENDING' | 'UNKNOWN' }> {
+  getDocumentStatus(zReport: number | string, ticketNumber: number | string): Promise<{ code: 0 | 1 | 2 | 3; status: 'ACCEPTED' | 'REJECTED' | 'PENDING' | 'UNKNOWN' }> {
+    return this.documentStatus(zReport, ticketNumber);
+  }
+
+  /** Corpo di `getDocumentStatus`; accetta `undefined` (token mancanti di directIO -96014), rifiutato da `formatNumberPad`. */
+  private async documentStatus(zReport: number | string | undefined, ticketNumber: number | string | undefined): Promise<{ code: 0 | 1 | 2 | 3; status: 'ACCEPTED' | 'REJECTED' | 'PENDING' | 'UNKNOWN' }> {
     const cmd = `1517${formatNumberPad(zReport, 4)}${formatNumberPad(ticketNumber, 4)}`;
-    let data = '';
+    let data: string;
     try {
       const r = await this.executeCommand(cmd, 90000);
       if (r.ignoredErrorCode !== undefined) return { code: 3, status: 'UNKNOWN' };
@@ -2917,7 +3061,7 @@ export class CustomFiscalPrinter extends EventEmitter {
    */
   async getDrawerOpened(): Promise<boolean> {
     const r = await this.executeCommand('7108', 10000);
-    return r.data.charAt(0) === '1';
+    return r.data.startsWith('1');
   }
 
   // --- ESCAPE HATCH (DIRECT IO) ---
@@ -2944,6 +3088,7 @@ export class CustomFiscalPrinter extends EventEmitter {
    * (`data` = [numero scontrino, numero Z], `object` = [matricola, 'yyyyMMdd'], solo con RT in servizio, nulla e' inviato) consumati dal PROSSIMO
    * `beginFiscalReceipt`. `1510XML`/`1511XML`/`1520` restituiscono gli XML identici al driver Java (CRLF, senza lo spazio iniziale).
    */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- firma pubblica del driver (parita' JavaPOS `Object obj`): non modificabile
   async directIO(command: string | number, data?: number[], object?: any): Promise<string> {
     if (typeof command === 'number') return this.directIONumeric(command, data, object);
     const cmdString = sanitizeText(command, 'Comando');
@@ -2985,6 +3130,7 @@ export class CustomFiscalPrinter extends EventEmitter {
     });
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- stesso tipo della firma pubblica di directIO (parita' JavaPOS `Object obj`)
   private async directIONumeric(code: number, data: number[] | undefined, object: any): Promise<string> {
     const d0 = data && data.length > 0 ? data[0] : undefined;
     const need = (): number => {
@@ -3024,10 +3170,14 @@ export class CustomFiscalPrinter extends EventEmitter {
         await this.resetTotalizers();
         return 'OK';
       case -35004:
-        this.setRefundInfo({ number: need(), line1: object?.[0], line2: object?.[1] });
+        {
+          const refundLines = object as [string?, string?] | null | undefined;
+          this.setRefundInfo({ number: need(), line1: refundLines?.[0], line2: refundLines?.[1] });
+        }
         return 'OK';
       case -95000:
-        if (!data || data.length < 2 || data[1] !== 1) throw new RangeError('directIO -95000: data = [logo, 1] richiesto');
+        // data[0] mancante (solo array con buchi) o data.length < 2 o data[1] !== 1: stesso RangeError
+        if (data?.[0] === undefined || data[1] !== 1) throw new RangeError('directIO -95000: data = [logo, 1] richiesto');
         await this.loadBitmapFromBase64(String(object), data[0]);
         return 'OK';
       case -95001:
@@ -3072,7 +3222,7 @@ export class CustomFiscalPrinter extends EventEmitter {
         if (typeof object !== 'string') throw new RangeError('directIO -95012: oggetto stringa richiesto');
         const lot = sanitizeText(object, 'Codice lotteria');
         if (lot.length > 0) this.pseudoLottery = lot;
-        await this.executeCommand(`3019${lot.length < 10 ? '0' + lot.length : '' + lot.length}${lot}`, 10000);
+        await this.executeCommand(`3019${lot.length < 10 ? `0${lot.length}` : String(lot.length)}${lot}`, 10000);
         return 'OK';
       }
       case -96000: return String((await this.readDailyVoidedReturned()).voidedDocuments).padStart(4, '0');
@@ -3098,14 +3248,15 @@ export class CustomFiscalPrinter extends EventEmitter {
         return this.caps.rtMode === 3 ? '1' : '0';
       case -96013: {
         const [num, z, matf, date] = String(object ?? '').split('|');
+        // eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- forma esplicita voluta: matf e date possono essere undefined (destrutturazione di split)
         if (!matf || matf.length < 10 || !date || date.length !== 8) throw new RangeError('directIO -96013: formato "NNNN|ZZZZ|MATF|YYYYMMDD" richiesto');
         const dd = `${date.substring(6, 8)}${date.substring(4, 6)}${date.substring(2, 4)}`;
         const r = await this.executeCommand(`7101A${formatNumberPad(z, 4)}${formatNumberPad(num, 4)}${dd}9${formatDynamicDescription(matf, 11)}`, 90000);
-        return r.data.charAt(0) === '1' ? '0' : '1';
+        return r.data.startsWith('1') ? '0' : '1';
       }
       case -96014: {
         const [num, z] = String(object ?? '').split('|');
-        return String((await this.getDocumentStatus(z, num)).code);
+        return String((await this.documentStatus(z, num)).code);
       }
       default:
         throw new RangeError(`directIO: codice ${code} non supportato`);

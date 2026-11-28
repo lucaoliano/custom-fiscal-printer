@@ -10,7 +10,7 @@ import {
   formatDynamicDescription,
   formatDateDDMMYY,
   formatNumberPad
-} from '../src/utils/formatters';
+} from '../src/utils/formatters.js';
 
 describe('Formatters test', () => {
   it('replaceEuroCharacter sostituisce il simbolo € con 0x7F', () => {

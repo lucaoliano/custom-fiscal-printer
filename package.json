@@ -29,6 +29,7 @@
   "bugs": {
     "url": "https://github.com/lucaoliano/custom-fiscal-printer/issues"
   },
+  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -48,7 +49,7 @@
     "src"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
@@ -60,7 +61,9 @@
     "typecheck": "tsc --noEmit -p .",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run typecheck && npm test"
+    "prepublishOnly": "npm run typecheck && npm run lint && npm test",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
   },
   "peerDependencies": {
     "serialport": "^10.0.0 || ^11.0.0 || ^12.0.0 || ^13.0.0"
@@ -71,11 +74,22 @@
     }
   },
   "devDependencies": {
-    "@types/node": "22.20.5",
+    "@eslint/js": "10.0.1",
+    "@serialport/binding-mock": "10.2.2",
+    "@types/node": "22.20.7",
+    "eslint": "10.16.0",
+    "globals": "17.14.0",
+    "serialport": "13.0.0",
     "tsx": "4.23.15",
-    "typescript": "5.9.3"
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
   },
   "bin": {
     "custom-fiscal-emulator": "dist/emulator/cli.js"
+  },
+  "allowScripts": {
+    "@serialport/bindings-cpp@13.0.0": true,
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true
   }
 }

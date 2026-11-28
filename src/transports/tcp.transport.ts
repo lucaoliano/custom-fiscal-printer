@@ -1,7 +1,7 @@
 import * as net from 'net';
-import { ITransport } from './transport.interface';
-import { CustomConnectionError, CustomTimeoutError } from '../errors';
-import { FrameReader } from './frame-buffer';
+import { type ITransport, type ReadRequest } from './transport.interface.js';
+import { CustomConnectionError, CustomTimeoutError } from '../errors.js';
+import { FrameReader } from './frame-buffer.js';
 
 /** Intervallo del keep-alive TCP: rileva un peer sparito (cavo staccato, stampante spenta) senza attendere un comando. */
 const KEEP_ALIVE_MS = 10_000;
@@ -9,14 +9,14 @@ const KEEP_ALIVE_MS = 10_000;
 export class TcpTransport implements ITransport {
   private socket: net.Socket | null = null;
   private reader = new FrameReader();
-  private connected: boolean = false;
+  private connected = false;
   /** Connessione in corso: chiamate concorrenti a `connect()` condividono lo stesso tentativo. */
   private connecting: Promise<void> | null = null;
 
   constructor(
     private readonly host: string,
-    private readonly port: number = 9100,
-    private readonly defaultTimeoutMs: number = 8000
+    private readonly port = 9100,
+    private readonly defaultTimeoutMs = 8000
   ) {}
 
   connect(): Promise<void> {
@@ -98,14 +98,15 @@ export class TcpTransport implements ITransport {
   /**
    * Legge fino a ricevere un frame completo delimitato da ETX (0x03) o timeout
    */
-  async read(timeoutMs: number = this.defaultTimeoutMs): Promise<Buffer> {
+  async read(timeoutMs: number = this.defaultTimeoutMs, request?: ReadRequest): Promise<Buffer> {
     if (!this.connected || !this.socket) {
       throw new CustomConnectionError('Socket TCP non connesso');
     }
 
     return this.reader.read(
       timeoutMs,
-      () => new CustomTimeoutError('Timeout lettura dati TCP dalla stampante', timeoutMs)
+      () => new CustomTimeoutError('Timeout lettura dati TCP dalla stampante', timeoutMs),
+      request
     );
   }
 
@@ -114,6 +115,7 @@ export class TcpTransport implements ITransport {
     this.reader.flush();
   }
 
+  // eslint-disable-next-line @typescript-eslint/require-await -- l'interfaccia ITransport e' asincrona; qui la chiusura e' sincrona
   async close(): Promise<void> {
     this.reader.failAll(new CustomConnectionError('Trasporto TCP chiuso'));
     const socket = this.socket;

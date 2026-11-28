@@ -22,11 +22,15 @@ export type Delivery =
   | { delayMs: number };
 
 export interface EmulatorReply {
-  /** Dati della risposta (dopo i 4 byte di stato). */
+  /** Dati della risposta (in CUSTOM dopo l'eco di 4 caratteri del comando, in CUSTOM DLL dopo l'ACK). */
   data?: string;
   /** Codice ERRnn: la risposta è un errore. */
   error?: number;
   delivery?: Delivery;
+  /** Solo CUSTOM DLL (guasto `dll-length`): byte di dati in più (>0) o in meno (<0) rispetto alla tabella delle lunghezze. */
+  dllLengthDelta?: number;
+  /** Guasto `split-reply`: la risposta arriva in due parti separate da questa pausa (ms). */
+  splitMs?: number;
 }
 
 /**
@@ -45,11 +49,25 @@ export type Fault =
   /** Il comando viene eseguito ma non c'è risposta (timeout del client). */
   | { kind: 'silence' }
   /** Il comando viene eseguito e la risposta arriva in ritardo. */
-  | { kind: 'delay'; ms: number };
+  | { kind: 'delay'; ms: number }
+  /**
+   * Solo CUSTOM DLL: il comando viene eseguito e i dati della risposta hanno `delta` byte in più (>0) o in meno (<0)
+   * rispetto alla lunghezza in `CUSTOM_DLL_RESPONSE_LENGTHS` (come un firmware con lunghezze diverse dalla tabella).
+   */
+  | { kind: 'dll-length'; delta: number }
+  /** Il comando viene eseguito e la risposta arriva in due parti, con una pausa di `ms` tra l'una e l'altra. */
+  | { kind: 'split-reply'; ms: number };
 
 export type CommandMatcher = string | RegExp | ((command: string) => boolean);
 
 export interface EmulatorOptions {
+  /**
+   * Protocollo della stampante (parametro PROTOCOLLO). `custom` (default): frame STX..ETX con contatore, eco del
+   * comando e checksum. `custom-dll`: la richiesta ha lo stesso frame, la risposta è `ACK + dati` oppure `NAK + ERRnn`
+   * senza frame, con i dati adattati alla lunghezza di `CUSTOM_DLL_RESPONSE_LENGTHS` (spazi a destra o troncamento).
+   * Ipotesi: la stampante vera in DLL risponde con gli stessi dati del CUSTOM; il protocollo DLL è sperimentale.
+   */
+  protocol?: 'custom' | 'custom-dll';
   /**
    * `rx` (default): si identifica come stampante di architettura 3 (descrizioni a 44 colonne, chiusura `30112`).
    * `legacy`: si identifica come architettura 1 (22 colonne, chiusura `3011`).
@@ -201,6 +219,8 @@ export class EmulatedPrinter {
   readonly unknownCommands: string[] = [];
   readonly documents: EmittedDocument[] = [];
 
+  /** Protocollo emulato: lo leggono i trasporti per costruire la risposta. */
+  readonly protocol: 'custom' | 'custom-dll';
   private readonly model: 'rx' | 'legacy';
   private readonly serial: string;
   private readonly paymentForms: number[];
@@ -229,6 +249,7 @@ export class EmulatedPrinter {
   private readonly routes: Route[];
 
   constructor(options: EmulatorOptions = {}) {
+    this.protocol = options.protocol ?? 'custom';
     this.model = options.model ?? 'rx';
     this.serial = (options.serial ?? 'EMULATORE01').padEnd(11, ' ').substring(0, 11);
     this.vatRates = [...(options.vatRates ?? [22, 10, 5, 4, 0, 0])];
@@ -305,6 +326,10 @@ export class EmulatedPrinter {
         return { ...reply, delivery: 'silence' };
       case 'delay':
         return { ...reply, delivery: { delayMs: fault.ms } };
+      case 'dll-length':
+        return { ...reply, dllLengthDelta: fault.delta };
+      case 'split-reply':
+        return { ...reply, splitMs: fault.ms };
       default:
         return reply;
     }
@@ -369,7 +394,8 @@ export class EmulatedPrinter {
         prints: false,
         run: () => `CUSTOM EMULATORE ${this.model === 'rx' ? 'RX' : 'LEGACY'} 1.0`
       },
-      // codice modello letto da `readPrinterModel`: `1?00` = modello 0x1F (architettura 3, RX); `0000` = nessun modello noto (architettura 1)
+      // codice modello letto da `readPrinterModel`: `1?00` = modello 0x1F (architettura 3, RX); `0000` = nessun modello noto (architettura 1).
+      // Nel traffico del driver Java la BIG 3 risponde `1=01` (modello 0x1D, sotto-modello 1): stessa lunghezza, altro modello
       { prefix: '1014', prints: false, run: () => (this.model === 'rx' ? '1?00' : '0000') },
       { prefix: '1015', prints: false, run: () => pad(this.extendedCode, 3) },
       { prefix: '1109', prints: false, run: () => this.hardwareStatus() },
@@ -389,7 +415,7 @@ export class EmulatedPrinter {
       { prefix: '1115', prints: false, run: () => this.voidedReturned() },
       { prefix: '1104', prints: false, run: () => pad(this.lastZ, 4) },
       // documento fiscale
-      { prefix: '71020', prints: false, run: () => this.resetTransaction() },
+      { prefix: '71020', prints: false, run: () => { this.resetTransaction(); } },
       { prefix: '71021', prints: false, run: () => void this.openSale() },
       ack('3019'),
       ack('3010'),
@@ -403,30 +429,30 @@ export class EmulatedPrinter {
       ack('3026'),
       ack('30021'),
       ack('30101'),
-      { prefix: '33011', prints: true, run: (c) => this.sellItem(c) },
-      { prefix: '33012', prints: true, run: (c) => this.adjust(c, +1) },
-      { prefix: '33013', prints: true, run: (c) => this.adjust(c, -1) },
-      { prefix: '33014', prints: true, run: (c) => this.adjust(c, -1) },
+      { prefix: '33011', prints: true, run: (c) => { this.sellItem(c); } },
+      { prefix: '33012', prints: true, run: (c) => { this.adjust(c, 1); } },
+      { prefix: '33013', prints: true, run: (c) => { this.adjust(c, -1); } },
+      { prefix: '33014', prints: true, run: (c) => { this.adjust(c, -1); } },
       { prefix: '3003', prints: true, run: () => void this.requireSaleDoc() },
-      { prefix: '3004', prints: true, run: (c) => this.pay(c, false) },
+      { prefix: '3004', prints: true, run: (c) => { this.pay(c, false); } },
       { prefix: '3007', prints: true, run: (c) => this.pay(c, true) },
-      { prefix: '30112', prints: true, run: () => this.closeDocument() },
-      { prefix: '3011', prints: true, run: () => this.closeDocument() },
-      { prefix: '3013', prints: true, run: () => this.cut() },
-      { prefix: '30018', prints: true, run: () => this.abort() },
-      { prefix: '33018', prints: true, run: () => this.abort() },
-      { prefix: '310180100000000000', prints: true, run: () => this.finish() },
+      { prefix: '30112', prints: true, run: () => { this.closeDocument(); } },
+      { prefix: '3011', prints: true, run: () => { this.closeDocument(); } },
+      { prefix: '3013', prints: true, run: () => { this.cut(); } },
+      { prefix: '30018', prints: true, run: () => { this.abort(); } },
+      { prefix: '33018', prints: true, run: () => { this.abort(); } },
+      { prefix: '310180100000000000', prints: true, run: () => { this.finish(); } },
       { prefix: '7101R', prints: true, run: (c) => this.rtDocument(c, 'refund') },
       { prefix: '7101A', prints: true, run: (c) => this.rtDocument(c, 'void') },
       // documento non fiscale
-      { prefix: '40011', prints: true, run: () => this.beginNonFiscal() },
+      { prefix: '40011', prints: true, run: () => { this.beginNonFiscal(); } },
       ack('4002'),
-      { prefix: '4003', prints: true, run: () => this.requireNonFiscal() },
-      { prefix: '4004', prints: true, run: () => this.endNonFiscal() },
+      { prefix: '4003', prints: true, run: () => { this.requireNonFiscal(); } },
+      { prefix: '4004', prints: true, run: () => { this.endNonFiscal(); } },
       ack('64301'),
       // chiusure e report
-      { prefix: '2002', prints: true, run: () => this.zReport() },
-      { prefix: '2003', prints: true, run: () => this.xReport() },
+      { prefix: '2002', prints: true, run: () => { this.zReport(); } },
+      { prefix: '2003', prints: true, run: () => { this.xReport(); } },
       ack('5001', true),
       ack('5002', true)
     ];
@@ -456,14 +482,18 @@ export class EmulatedPrinter {
     return '0';
   }
 
-  /** cover, paper empty, paper near end, journal empty, journal near end. */
+  /** cover, paper empty, paper near end, journal empty, journal near end (5 cifre, verificato sul traffico del driver Java: `00000`). */
   private hardwareStatus(): string {
     return `${this.cover ? 1 : 0}${this.paperEmpty ? 1 : 0}${this.paperNearEnd ? 1 : 0}00`;
   }
 
-  /** d[7] = '1' giornata chiusa, d[8] = documento non fiscale aperto, d[10] = addestramento. */
+  /**
+   * d[7] = '1' giornata chiusa, d[8] = documento non fiscale aperto, d[10] = addestramento.
+   * 11 caratteri, come nel traffico del driver Java (BIG 3 / X-KUBE F: `00000011000`); d[6] è '1' nel traffico reale
+   * e il suo significato non è noto: l'emulatore lo lascia a '0'.
+   */
   private fiscalStatus(): string {
-    const d = ['0', '0', '0', '0', '0', '0', '0', this.dayOpened ? '0' : '1', this.nonFiscalOpen ? '1' : '0', '0', this.training ? '1' : '0', '0'];
+    const d = ['0', '0', '0', '0', '0', '0', '0', this.dayOpened ? '0' : '1', this.nonFiscalOpen ? '1' : '0', '0', this.training ? '1' : '0'];
     return d.join('');
   }
 
@@ -513,7 +543,7 @@ export class EmulatedPrinter {
 
   private dailyTotals(): string {
     const d = Array.from({ length: 88 }, () => '0');
-    const put = (at: number, value: number, width: number) => pad(value, width).split('').forEach((c, i) => (d[at + i] = c));
+    const put = (at: number, value: number, width: number) => { pad(value, width).split('').forEach((c, i) => (d[at + i] = c)); };
     put(0, this.receiptNumber, 4);
     put(4, this.dailyTotalCents, 9);
     put(52, this.midVoidCents, 9);
@@ -523,7 +553,7 @@ export class EmulatedPrinter {
 
   private voidedReturned(): string {
     const d = Array.from({ length: 78 }, () => '0');
-    const put = (at: number, value: number, width: number) => pad(value, width).split('').forEach((c, i) => (d[at + i] = c));
+    const put = (at: number, value: number, width: number) => { pad(value, width).split('').forEach((c, i) => (d[at + i] = c)); };
     put(52, this.voidedCount, 4);
     put(56, this.voidedCents, 9);
     put(65, this.refundCount, 4);
@@ -573,7 +603,7 @@ export class EmulatedPrinter {
     if (vatIndex < 1 || vatIndex > this.vatRates.length) {
       throw new Refusal(EMULATOR_ERROR.ILLEGAL, `Aliquota IVA ${vatIndex} non programmata`);
     }
-    return this.vatRates[vatIndex - 1];
+    return this.vatRates[vatIndex - 1] ?? null;
   }
 
   private addToTotal(doc: OpenDocument, deltaCents: number): void {
@@ -613,7 +643,7 @@ export class EmulatedPrinter {
   }
 
   /** `3004` + descrizione(2+testo) + importo(9); `3007` + forma(2) + `00` + descrizione + importo. */
-  private pay(command: string, withForm: boolean): undefined {
+  private pay(command: string, withForm: boolean): string | undefined {
     const s = command.substring(4);
     let form: number | null = null;
     let at = 0;
@@ -646,7 +676,9 @@ export class EmulatedPrinter {
     doc.payments.push({ form, description: description.trimEnd(), amountCents });
     doc.paidCents += amountCents;
     doc.phase = doc.paidCents >= doc.totalCents ? 'paid' : 'payment';
-    return undefined;
+    // Ipotesi: significato del campo non noto (residuo/resto?), formato verificato sul traffico del driver Java:
+    // la cattura reale di 3007 risponde con 10 caratteri `-000000000` (valore a zero).
+    return withForm ? '-000000000' : undefined;
   }
 
   /** `3011` / `30112`: emette il documento. Manca ancora il taglio (`3013`). */
@@ -658,9 +690,11 @@ export class EmulatedPrinter {
     }
     if (doc.kind === 'refund') {
       if (doc.totalCents < 1) throw new Refusal(EMULATOR_ERROR.WRONG_STATE, 'Reso senza righe');
-      const original = this.find(doc.reference!);
+      const reference = doc.reference;
+      if (!reference) throw new Refusal(EMULATOR_ERROR.WRONG_STATE, 'Reso senza riferimento');
+      const original = this.find(reference);
       const alreadyRefunded = this.documents
-        .filter((d) => d.kind === 'refund' && d.reference && this.sameRef(d.reference, doc.reference!))
+        .filter((d) => d.kind === 'refund' && d.reference && this.sameRef(d.reference, reference))
         .reduce((sum, d) => sum + d.totalCents, 0);
       if (!original || alreadyRefunded + doc.totalCents > original.totalCents) {
         throw new Refusal(EMULATOR_ERROR.BAD_AMOUNT, 'Reso oltre il documento originale');
@@ -719,7 +753,7 @@ export class EmulatedPrinter {
     const doc = this.doc;
     if (!doc) return undefined;
     if (doc.phase === 'paid') this.emit(doc);
-    return this.abort();
+    this.abort();
   }
 
   private find(ref: DocumentReference): EmittedDocument | undefined {
@@ -748,7 +782,7 @@ export class EmulatedPrinter {
     const perform = type === 'refund' ? mode === '1' || mode === '8' : mode === '1';
 
     const original = this.find(ref);
-    if (!this.rtInService || !original || original.kind !== 'sale' || original.voided) return '2';
+    if (!this.rtInService || original?.kind !== 'sale' || original.voided) return '2';
     if (!perform) return '0';
 
     if (type === 'refund') {

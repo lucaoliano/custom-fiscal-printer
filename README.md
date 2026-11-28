@@ -15,6 +15,7 @@ The module speaks Custom's packet protocol (STX/ETX) directly over TCP or serial
 
 - **Transports**: TCP (Ethernet / Wi-Fi, port 9100), RS-232 serial / USB Virtual COM via [`serialport`](https://serialport.io), and a *mock* transport for development and testing without hardware.
 - **Functional parity with the JavaPOS driver**: command formats, timeouts, sequences and error handling follow the `CUSTOMJPOSF` 3.00.02 bytecode, method by method.
+- **Same wire protocol as the JavaPOS driver**: frames are checked against traffic captured from the Java driver on a BIG 3 and an X-KUBE F, and they match byte for byte. No Custom DLL is needed.
 - **RT commercial document** (receipt): sales by unit and by weight, item and subtotal discounts and surcharges, item voids, item refunds, not-paid amounts, messages, payments (cash or programmed payment types), lottery code, customer tax code, optional total check.
 - **RT simplified invoice**, with customer data printed at payment time as in Java.
 - **RT refund and void** linked to a previous document (`7101R` / `7101A`), checked with the printer beforehand.
@@ -32,7 +33,8 @@ The module speaks Custom's packet protocol (STX/ETX) directly over TCP or serial
 
 ## Requirements
 
-- Node.js **22** or later.
+- Node.js **22.13** or later.
+- The package is **ESM-only** (`"type": "module"`). From CommonJS use `require()` (Node.js >= 22.12, `require(esm)`) or `await import()`.
 - For serial / USB: the optional `serialport` package, versions 10 to 13.
 
 ## Installation
@@ -64,6 +66,8 @@ npm run build
 ---
 
 ## Quick start
+
+The package is ESM-only. From a CommonJS project, load it with `require('@lucaoliano/custom-fiscal-printer')` (Node.js >= 22.12) or `await import('@lucaoliano/custom-fiscal-printer')`.
 
 ```typescript
 import { CustomFiscalPrinter, CustomFiscalError } from '@lucaoliano/custom-fiscal-printer';
@@ -101,6 +105,9 @@ try {
 
 Amounts are always integer **cents**. `vatRate` is the **index** of a VAT rate programmed in the printer (1–9), not the percentage.
 
+> [!NOTE]
+> `vatRate` is the index programmed on the printer, which may differ from factory defaults (for example index 1 = 4% and 3 = 22% on some installations): check the printer's programming.
+
 As in the Java driver, each item is sold **either by VAT rate or by department**: `vatRate` sends the rate, while `department` (1–29) sends the department, which applies the rate programmed for it. Passing both throws a `RangeError`.
 
 `connect()` runs the same sequence as opening the device in the Java driver:
@@ -119,6 +126,9 @@ Every `beginFiscalReceipt` also checks the fiscal day and document state on the 
 ---
 
 ## Connection
+
+> [!IMPORTANT]
+> The **CUSTOM** and **CUSTOM DLL** protocols (printer parameter `PROTOCOLLO`) are supported. CUSTOM is the recommended one and is verified against real Java driver traffic. CUSTOM DLL is **experimental**: reconstructed from the behaviour of Custom's CeFdll/CeFCom libraries and not yet tested on a printer; the official JavaPOS driver does not support it (see [CUSTOM DLL protocol](#custom-dll-protocol)). `CUSTOM XON-XOFF` is not supported.
 
 ```typescript
 // TCP
@@ -160,6 +170,10 @@ new CustomFiscalPrinter(connection, {
 | `errorPolicy` | `'java'` | `'java'` mirrors the official driver, which does not propagate some errors on commands that do not move money (see [Error handling](#error-handling)). With `'strict'` every error throws. |
 | `checksumPolicy` | `'warn'` | The official driver does not verify response checksums. With `'warn'` a mismatch is only logged; with `'strict'` it throws `CustomProtocolError`. |
 | `logger` | — | `debug` receives TX/RX traffic in hex, useful for support; `warn` receives discarded responses, ignored errors, invalid checksums and documents that were not emitted. |
+| `protocol` | `'custom'` | Protocol set on the printer: `'custom'` or `'custom-dll'` (experimental, see [CUSTOM DLL protocol](#custom-dll-protocol)). |
+| `commandTable` | — | `'custom-dll'` only: response lengths, as the text of a `Command.cfg` or a map command (4 digits) → data bytes. Takes precedence over the built-in table. |
+| `dllIdleMs` | `150` | `'custom-dll'` only: pause (ms) that closes a response of unknown length or shorter than expected. |
+| `dllStrictLength` | `false` | `'custom-dll'` only: with `true`, a response of known length is read until all N data bytes arrive or the command times out (like the Custom libraries). |
 | `documentStateChecks` | `true` | Enforces the operation sequence like the Java driver: for example, you cannot sell without opening a receipt or close it before payment. `false` disables the checks. |
 | `identifyOnConnect` | `true` | Detects the model during `connect()`, as Java does. With `false`, detection happens on the first fiscal operation. |
 | `autoIdentify` | `true` | With `false` the model is never detected: defaults are used and the closing command is always `3011`. |
@@ -168,10 +182,64 @@ new CustomFiscalPrinter(connection, {
 | `deleteEmptyHeaderLines` | `false` | Like the Java property of the same name: `setHeaderLine` also sends `6301`. |
 | `headerLineDelayMs` | `1200` | Pause after `setHeaderLine` on non-RX models, as in Java. |
 | `pendingOperationDelayMs` | `2000` | Pause before waiting on `1513` after the Z-report and training mode changes. |
+| `fusionZReport` | — | **Fusion** models only. As in Java, the Z-report does not send `2002`: the connection is closed, this function is called (it must run Custom's RT utility, which the Java driver reaches through the 32-bit `CeJRTZDll.dll` COM bridge on Windows, and return its code), then the connection is reopened and the client waits on `1513`. A negative code, or a missing option, throws `CustomOperationNotAllowedError` (114/208). |
 
 Per-command timeouts are those of the Java driver (for example 30 s for closing and cutting, 90 s for refund and void, 180 s for the Z-report, 1800 s for DGFE printing).
 
 ---
+
+## CUSTOM DLL protocol
+
+> [!WARNING]
+> **Experimental** support: reconstructed from the behaviour of Custom's CeFdll and CeFCom libraries and not yet tested on a real printer. The official JavaPOS driver does not support it.
+
+If the printer is set to `PROTOCOLLO = 5 (CUSTOM DLL)` and you cannot switch to CUSTOM, enable it like this:
+
+```typescript
+import { readFileSync } from 'node:fs';
+
+new CustomFiscalPrinter(
+  { type: 'tcp', host: '192.168.1.50' },
+  {
+    protocol: 'custom-dll',
+    // optional: response lengths read from a Custom Command.cfg
+    commandTable: readFileSync('Command.cfg', 'latin1'),
+    dllIdleMs: 150
+  }
+);
+```
+
+Differences from CUSTOM:
+
+- the request uses the same frame, but with a fixed counter `00` and no trailing `NUL`;
+- the response has no frame, counter, command echo or checksum: it is `ACK` followed by **N data bytes** (N depends on the command), or `NAK` followed by `ERRnn`. The driver therefore has to know the length of every response: it takes it from `commandTable` (the text of a `Command.cfg` or a map such as `{ '1109': 5 }`, which takes precedence) and otherwise from a built-in table;
+- without a counter, **a late response cannot be recognised**: after a `CustomTimeoutError`, check the printer state before repeating a command;
+- for commands with an unknown length, or with less data than expected, the response is considered complete after a pause of `dllIdleMs` ms (default 150) since the last byte;
+- by default this reading is tolerant. With `dllStrictLength: true`, for commands of known length the driver always waits for all N data bytes until the command timeout, with no pause-based closing, exactly like the Custom libraries (CeFdll/CeFCom), and throws a `CustomTimeoutError` (with the received bytes in hex) if fewer arrive. Enable it only after checking with the logger that the lengths match your firmware: with wrong lengths every command waits for the full timeout;
+- if the printer answers with STX/ETX frames the driver throws a `CustomProtocolError` with `suggestedProtocol: 'custom'`; conversely, with `protocol: 'custom'` (the default) and a printer set to CUSTOM DLL you get `BAD PRINTER PROTOCOL, SET CUSTOM` with `suggestedProtocol: 'custom-dll'`.
+
+**Use `reconnect: true` with `protocol: 'custom-dll'`** (it is not enabled by default). Without a counter a late response cannot be recognised: if command A times out and its response arrives while command B is waiting, B takes A's response for its own and the two get out of step. With `reconnect: true`, after a timeout `ReconnectingTransport` marks the channel as suspect and reopens the connection **before** the next command (on TCP the late bytes stay on the old socket, which is discarded), so B starts from a clean channel; the printer emits `'reconnected'`. It does not make the command safe to repeat: on a `CustomTimeoutError` or `CustomConnectionError` with `sent: true` the outcome is unknown, so check the document state on the printer before repeating anything.
+
+```typescript
+new CustomFiscalPrinter(
+  { type: 'tcp', host: '192.168.1.50', reconnect: true },
+  { protocol: 'custom-dll' }
+);
+```
+
+Lengths change between firmware versions. `logger.warn` reports `Lunghezza risposta diversa dalla tabella CUSTOM DLL` (with command, expected and received), `lunghezza non nota` (once per command) and empty responses of commands whose data the library uses (for example `1511 vuoto: stato RT non disponibile`): use them to tune `commandTable` on the real printer.
+
+Commands used by the library whose length is unknown (read until a pause):
+
+| Command | Use | Impact if the response is empty or wrong |
+|---|---|---|
+| `1014` | printer model | default values are used (22 columns, `3011`) |
+| `1513` | wait for pending operations after Z | the wait may end early |
+| `1517` | document state | state not available |
+| `1520`, `1018`, `1115`, `1510` | diagnostics | data not available |
+| `7012`, `7013` | diagnostics / VAT | data not available |
+| `3023`–`3026`, `6430` | barcode, logo, header | only the ACK is needed: no impact |
+
 
 ## Concurrency
 
@@ -397,6 +465,8 @@ Or from the command line (`npx custom-fiscal-emulator --help`):
 custom-fiscal-emulator --port 9100 --verbose --fault 3011:lose-reply
 ```
 
+**CUSTOM DLL mode.** `new EmulatedPrinter({ protocol: 'custom-dll' })` (also accepted by `startEmulatorServer`; `EmulatorTransport` follows the printer it wraps) and `--protocol custom-dll` on the command line emulate a printer set to `PROTOCOLLO = 5`. The request is the same frame (a trailing `NUL` and any counter are accepted and ignored); a success is `ACK` + the same data CUSTOM would carry, padded with spaces or truncated to the length in `CUSTOM_DLL_RESPONSE_LENGTHS` (commands not in the table are sent as they are), an error is `NAK` + `ERRnn`. The client is created with `protocol: 'custom-dll'`. The emulator tests run the main flows in both protocols.
+
 **Fault injection** is the reason to use it: `emu.inject(prefix, fault, times)`.
 
 | Fault | The command is executed? | What the client sees |
@@ -407,6 +477,10 @@ custom-fiscal-emulator --port 9100 --verbose --fault 3011:lose-reply
 | `truncate-reply` | yes | half a frame, then the connection closes |
 | `silence` | yes | `CustomTimeoutError`, `sent: true` |
 | `delay` (`ms`) | yes | late reply, or a timeout if longer than the client's |
+| `split-reply` (`ms`) | yes | the reply arrives in two parts, `ms` apart (over TCP; in process it arrives whole) |
+| `dll-length` (`delta`), CUSTOM DLL only | yes | `delta` data bytes more (>0) or fewer (<0) than the table: with fewer, the read closes on the idle pause (logger warning) or, with `dllStrictLength`, times out; the extra bytes are ignored |
+
+On the command line: `--fault 1003:split-reply:300` and `--fault 1003:dll-length:-5`. With `split-reply` a non-strict DLL read closes on the pause and returns incomplete data; with `dllStrictLength: true` the reply is complete.
 
 `lose-command` and `lose-reply` look the same to the client; only the emulator knows whether a document was emitted, which is what makes it possible to test idempotency and reconciliation. `emu.setPaper()`, `emu.setCoverOpen()` and `emu.setRtInService()` change the hardware state, `emu.documents` lists what was emitted and `emu.snapshot()` the counters.
 

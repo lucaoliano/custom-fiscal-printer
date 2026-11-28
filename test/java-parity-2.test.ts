@@ -1,18 +1,20 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
-import { CustomFiscalPrinter, formatJavaPad5 } from '../src/client/fiscal-printer';
-import { MockTransport, MockHandler } from '../src/transports/mock.transport';
-import { CustomOperationNotAllowedError } from '../src/errors';
-import { Esc, ESC, parseEscSequenceLine } from '../src/protocol/esc-sequences';
+import { CustomFiscalPrinter, formatJavaPad5 } from '../src/client/fiscal-printer.js';
+import { MockTransport, type MockHandler } from '../src/transports/mock.transport.js';
+import { CustomOperationNotAllowedError } from '../src/errors.js';
+import { Esc, ESC, parseEscSequenceLine } from '../src/protocol/esc-sequences.js';
 
 const RT_IN_SERVICE = '0'.repeat(25) + '1' + '0'.repeat(7) + '0' + '00';
 
 function setup(handler?: MockHandler, opts: Record<string, unknown> = {}) {
   const mock = new MockTransport(handler);
   const printer = new CustomFiscalPrinter(mock, { statusPolling: false, identifyOnConnect: false, pendingOperationDelayMs: 0, headerLineDelayMs: 0, ...opts });
-  const calls: Array<[string, number]> = [];
+  const calls: [string, number][] = [];
   const orig = printer.executeCommand.bind(printer);
-  printer.executeCommand = async (command: string, timeoutMs: number = 8000) => {
+  // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- il default 8000 e' parte del contratto: i chiamanti interni omettono timeoutMs
+  printer.executeCommand = async (command: string, timeoutMs = 8000) => {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- condizione storica del test, `&& false` e' sempre falso: non si tocca il comportamento
     if (!['1013', '1014', '1511'].includes(command) || handler === undefined && false) calls.push([command, timeoutMs]);
     return orig(command, timeoutMs);
   };
@@ -242,7 +244,7 @@ describe('P2: operazioni di scontrino', () => {
     await printer.beginFiscalReceipt();
     await printer.resetPrinter();
     assert.ok(calls.some((c) => c[0] === '33018' && c[1] === 15000));
-    assert.strictEqual(calls[calls.length - 1][0], '71020');
+    assert.strictEqual(calls[calls.length - 1]![0], '71020');
   });
 });
 
@@ -321,9 +323,9 @@ describe('P2: getter, directIO, bitmap', () => {
     // RT in servizio (RTMode 3) e nessun documento non fiscale: riscritto in 30250 (timeout dal comando originale: 15 s)
     assert.deepStrictEqual(calls[calls.length - 1], ['30250ab50efghi', 15000]);
     await printer.directIO('8001010120010101');
-    assert.strictEqual(calls[calls.length - 1][1], 1800000);
+    assert.strictEqual(calls[calls.length - 1]![1], 1800000);
     await printer.directIO('<monitorServices />');
-    assert.strictEqual(calls[calls.length - 1][0], '1520');
+    assert.strictEqual(calls[calls.length - 1]![0], '1520');
   });
 
   it('directIO 3023 riscritto in 30250 con scontrino aperto e RT in servizio', async () => {
@@ -347,7 +349,7 @@ describe('P2: getter, directIO, bitmap', () => {
     assert.ok(calls.every((c) => c[1] === 10000));
     await assert.rejects(printer.loadBitmap(new Uint8Array(1), 26), RangeError);
     await printer.eraseBitmap(5);
-    assert.strictEqual(calls[calls.length - 1][0], '910005000000');
+    assert.strictEqual(calls[calls.length - 1]![0], '910005000000');
   });
 
   it('display: riga/colonna e getDrawerOpened', async () => {

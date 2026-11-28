@@ -2,7 +2,7 @@
  * Tipi, DTO e interfacce per il modulo CustomFiscalPrinter
  */
 
-import type { ReconnectOptions } from './transports/reconnecting.transport';
+import type { ReconnectOptions } from './transports/reconnecting.transport.js';
 
 /**
  * Configurazione per la connessione via rete locale Ethernet o Wi-Fi.
@@ -513,6 +513,25 @@ export interface PrinterLogger {
  * Opzioni di comportamento del client (secondo parametro del costruttore).
  */
 export interface PrinterOptions {
+  /** Protocollo impostato sulla stampante (parametro PROTOCOLLO): 'custom' (default) o 'custom-dll' (sperimentale). */
+  protocol?: 'custom' | 'custom-dll';
+  /**
+   * Solo 'custom-dll': lunghezze delle risposte. Testo di un Command.cfg Custom oppure mappa comando(4 cifre) -> byte di dati.
+   * Ha precedenza sulla tabella interna.
+   */
+  commandTable?: string | Record<string, number>;
+  /**
+   * Solo 'custom-dll': pausa (ms) dopo l'ultimo byte che chiude una risposta di lunghezza non nota o più corta
+   * del previsto (default 150).
+   */
+  dllIdleMs?: number;
+  /**
+   * Solo 'custom-dll' (default `false`): con `true`, per i comandi di lunghezza nota la lettura attende tutti gli N byte
+   * di dati fino al timeout del comando, senza chiusura per pausa (`dllIdleMs`), come CeFdll/CeFCom; se ne arrivano meno
+   * si ottiene un `CustomTimeoutError`. Utile quando la tabella è tarata sul firmware: con lunghezze errate ogni comando
+   * attende l'intero timeout. Con `false` una risposta più corta si chiude dopo la pausa (con avviso nel logger).
+   */
+  dllStrictLength?: boolean;
   /** Gestione errori stampante (default: `'java'`) */
   errorPolicy?: ErrorPolicy;
   /** Verifica checksum risposte (default: `'warn'`) */
@@ -524,6 +543,16 @@ export interface PrinterOptions {
    * Da modificare solo nei test.
    */
   pendingOperationDelayMs?: number;
+  /**
+   * Z-report delle stampanti **Fusion** (`RXPrinterTiny`). Su questi modelli il driver Java non invia `2002`:
+   * chiude la porta e delega la chiusura all'utility RT di Custom (`CeJRTZDll.dll`, server COM esterno, solo Windows),
+   * poi riapre la comunicazione e attende le operazioni pendenti (`1513`).
+   *
+   * La funzione viene chiamata con la connessione alla stampante **chiusa** (l'utility apre la propria) e deve
+   * restituire il codice dell'utility: un valore negativo è un errore. Se l'opzione manca, `printZReport()` su una
+   * Fusion lancia `CustomOperationNotAllowedError` (114/208), come Java quando la DLL non è caricata.
+   */
+  fusionZReport?: () => Promise<number>;
   /**
    * Se true (default) la stampante viene identificata (modello `1013`/`1014` e stato RT `1511`, come `open()`
    * del driver Java) in modo lazy, alla prima operazione che ne dipende (inizio/fine scontrino, intestazione,

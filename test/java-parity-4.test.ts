@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
-import { CustomFiscalPrinter } from '../src/client/fiscal-printer';
-import { MockTransport, MockHandler } from '../src/transports/mock.transport';
-import { CustomOperationNotAllowedError } from '../src/errors';
+import { CustomFiscalPrinter } from '../src/client/fiscal-printer.js';
+import { MockTransport, type MockHandler } from '../src/transports/mock.transport.js';
+import { CustomOperationNotAllowedError } from '../src/errors.js';
 
 const RT_IN_SERVICE = '0'.repeat(25) + '1' + '0'.repeat(7) + '0' + '00';
 const RT_NOT_IN_SERVICE = '0'.repeat(25) + '0' + '0'.repeat(7) + '0' + '00';
@@ -17,9 +17,10 @@ function setup(handler?: MockHandler, opts: Record<string, unknown> = {}) {
     headerLineDelayMs: 0,
     ...opts
   });
-  const calls: Array<[string, number]> = [];
+  const calls: [string, number][] = [];
   const orig = printer.executeCommand.bind(printer);
-  printer.executeCommand = async (command: string, timeoutMs: number = 8000) => {
+  // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- il default 8000 e' parte del contratto: i chiamanti interni omettono timeoutMs
+  printer.executeCommand = async (command: string, timeoutMs = 8000) => {
     calls.push([command, timeoutMs]);
     return orig(command, timeoutMs);
   };
@@ -151,6 +152,27 @@ describe('printRecTaxID (stato 1012, else-if lotteria/codice fiscale, memorizzaz
     await b.printer.printRecTaxID('|RSSMRA80A01H501U');
     assert.ok(b.cmds().includes('3010B16RSSMRA80A01H501U'));
     assert.ok(!b.cmds().some((c) => c.startsWith('3019')));
+  });
+
+  it('"lotteria|CF": avviso nel logger (senza i valori) solo quando entrambe le parti sono non vuote; comandi invariati', async () => {
+    const warns: [string, unknown][] = [];
+    const logger = { warn: (m: string, meta?: unknown) => { warns.push([m, meta]); } };
+    const a = setup(st('1'), { logger });
+    await a.printer.connect();
+    warns.length = 0;
+    await a.printer.printRecTaxID('ABCD1234|RSSMRA80A01H501U');
+    assert.strictEqual(warns.length, 1);
+    assert.match(warns[0]?.[0] ?? '', /codice fiscale è scartato/);
+    assert.ok(!JSON.stringify(warns).includes('ABCD1234') && !JSON.stringify(warns).includes('RSSMRA'));
+    assert.ok(a.cmds().includes('301908ABCD1234'));
+    assert.ok(!a.cmds().some((c) => c.startsWith('3010B')));
+    warns.length = 0;
+    for (const id of ['ABCD1234', '|RSSMRA80A01H501U', 'ABCD1234|']) {
+      const b = setup(st('1'), { logger });
+      await b.printer.connect();
+      await b.printer.printRecTaxID(id);
+    }
+    assert.strictEqual(warns.length, 0);
   });
 
   it('stato 0 senza scontrino: solo memorizzato (inviato da begin); stato 2/3: errore 114/207; codice fiscale con stato 0 e scontrino aperto: non inviato', async () => {

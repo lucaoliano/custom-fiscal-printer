@@ -1,4 +1,4 @@
-import { CustomFiscalError, CustomProtocolError } from '../errors';
+import { CustomProtocolError } from '../errors.js';
 
 export interface ParsedFrame {
   complete: boolean;
@@ -23,8 +23,8 @@ export interface ParsedFrame {
 export function calculateChecksum(payload: string): string {
   const buf = Buffer.from(payload, 'latin1');
   let sum = 0;
-  for (let i = 0; i < buf.length; i++) {
-    sum += buf[i];
+  for (const byte of buf) {
+    sum += byte;
   }
   const modulo = sum % 100;
   return modulo.toString().padStart(2, '0');
@@ -33,8 +33,14 @@ export function calculateChecksum(payload: string): string {
 /**
  * Costruisce il buffer binario del frame da inviare alla stampante.
  * Formato: STX (0x02) + Cnt(2) + Ident('0') + Comando + Cks(2) + ETX(0x03) + NUL(0x00)
+ * Il NUL finale e' omesso con `options.trailingNul: false` (protocollo CUSTOM DLL).
  */
-export function buildFrame(command: string, counter: number, ident: string = '0'): Buffer {
+export function buildFrame(
+  command: string,
+  counter: number,
+  ident = '0',
+  options?: { trailingNul?: boolean }
+): Buffer {
   // Il payload non deve contenere caratteri fuori da latin1 né byte di controllo (STX, ETX, ESC, ...):
   // altrimenti il frame verrebbe troncato o interpretato male dalla stampante.
   const encoded = Buffer.from(command, 'latin1');
@@ -58,7 +64,7 @@ export function buildFrame(command: string, counter: number, ident: string = '0'
   return Buffer.concat([
     Buffer.from([0x02]),
     Buffer.from(innerPayload + cks, 'latin1'),
-    Buffer.from([0x03, 0x00])
+    Buffer.from(options?.trailingNul === false ? [0x03] : [0x03, 0x00])
   ]);
 }
 
@@ -123,8 +129,8 @@ export function parseResponse(buffer: Buffer): ParsedFrame {
 
   // Controllo errore: verifica se inizia con ER o ERR
   if (payload.startsWith('ER')) {
-    const match = payload.match(/^ER(?:R)?(\d+)/);
-    const errorCode = match ? parseInt(match[1], 10) : 99;
+    const match = /^ER(?:R)?(\d+)/.exec(payload);
+    const errorCode = match ? parseInt(match[1] ?? '', 10) : 99;
     return {
       complete: true,
       counter,

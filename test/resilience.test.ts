@@ -1,13 +1,14 @@
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
 import * as assert from 'node:assert';
 import * as net from 'net';
-import { CustomFiscalPrinter } from '../src/client/fiscal-printer';
-import { ITransport } from '../src/transports/transport.interface';
-import { TcpTransport } from '../src/transports/tcp.transport';
-import { ReconnectingTransport } from '../src/transports/reconnecting.transport';
-import { FrameReader, MAX_FRAME_BUFFER } from '../src/transports/frame-buffer';
-import { buildFrame, parseRequest, parseResponse } from '../src/protocol/frame';
-import { CustomConnectionError, CustomProtocolError, CustomTimeoutError } from '../src/errors';
+import { CustomFiscalPrinter } from '../src/client/fiscal-printer.js';
+import { type ITransport } from '../src/transports/transport.interface.js';
+import { TcpTransport } from '../src/transports/tcp.transport.js';
+import { ReconnectingTransport } from '../src/transports/reconnecting.transport.js';
+import { FrameReader, MAX_FRAME_BUFFER } from '../src/transports/frame-buffer.js';
+import { buildFrame, parseRequest, parseResponse } from '../src/protocol/frame.js';
+import { EmulatedPrinter, startEmulatorServer, type EmulatorServer } from '../src/emulator/index.js';
+import { CustomConnectionError, CustomProtocolError, CustomTimeoutError } from '../src/errors.js';
 
 const quiet = { autoIdentify: false, statusPolling: false } as const;
 
@@ -36,7 +37,7 @@ async function fakePrinterServer(answer: (cmd: string, connIndex: number) => boo
     connections: () => sockets.length,
     close: async () => {
       sockets.forEach((s) => s.destroy());
-      await new Promise<void>((r) => server.close(() => r()));
+      await new Promise<void>((r) => server.close(() => { r(); }));
     }
   };
 }
@@ -220,5 +221,54 @@ describe('riconnessione', () => {
     } finally {
       await srv.close();
     }
+  });
+});
+
+describe('riconnessione con CUSTOM DLL (nessun contatore: la risposta in ritardo non si riconosce)', () => {
+  let server: EmulatorServer | undefined;
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+  });
+
+  /**
+   * Scenario: A (`1011`, legge lo stato del documento) va in timeout perché la risposta arriva dopo 800 ms; mentre
+   * B (stesso comando, stessa lunghezza di risposta) è in attesa, la stampante ha cambiato stato (documento aperto).
+   * Pause larghe (A scade a 100 ms, la risposta tardiva arriva a 800 ms, B attende fino a 3 s) per non dipendere
+   * dal carico della macchina.
+   */
+  async function scenario(reconnect: boolean) {
+    const emu = new EmulatedPrinter({ protocol: 'custom-dll' });
+    server = await startEmulatorServer(emu);
+    emu.inject('1011', { kind: 'delay', ms: 800 }, 2); // risposte di A e di B, entrambe in ritardo
+    const printer = new CustomFiscalPrinter(
+      { type: 'tcp', host: '127.0.0.1', port: server.port, timeout: 3000, ...(reconnect ? { reconnect: { baseDelayMs: 10, attempts: 3 } } : {}) },
+      { ...quiet, protocol: 'custom-dll' }
+    );
+    let reconnected = 0;
+    printer.on('reconnected', () => reconnected++);
+    try {
+      await printer.connect();
+      await assert.rejects(printer.executeCommand('1011', 100), (e: unknown) => e instanceof CustomTimeoutError && e.sent === true);
+      emu.handle('71021'); // A è stato eseguito; ora il documento è aperto: lo stato vero è '10'
+      const b = await printer.executeCommand('1011', 3000);
+      return { b, reconnected, accepted: server.acceptedConnections() };
+    } finally {
+      await printer.disconnect();
+    }
+  }
+
+  it('con reconnect: B riceve la SUA risposta, su una connessione nuova, ed è emesso "reconnected"', async () => {
+    const { b, reconnected, accepted } = await scenario(true);
+    assert.strictEqual(b.data, '10', 'stato vero (documento aperto), non la risposta tardiva di A');
+    assert.strictEqual(accepted, 2);
+    assert.strictEqual(reconnected, 1);
+  });
+
+  it('senza reconnect (controllo): la risposta tardiva di A viene presa per buona da B', async () => {
+    const { b, reconnected, accepted } = await scenario(false);
+    assert.strictEqual(b.data, '00', 'è lo stato che A avrebbe letto: B non può accorgersi che è sua la risposta sbagliata');
+    assert.strictEqual(accepted, 1);
+    assert.strictEqual(reconnected, 0);
   });
 });

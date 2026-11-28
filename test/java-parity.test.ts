@@ -1,17 +1,18 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
-import { CustomFiscalPrinter, getCmdTimeoutMs } from '../src/client/fiscal-printer';
-import { MockTransport, MockHandler } from '../src/transports/mock.transport';
-import { CustomFiscalError, CustomOperationNotAllowedError } from '../src/errors';
-import { formatQty, formatSinglePrice } from '../src/utils/formatters';
+import { CustomFiscalPrinter, getCmdTimeoutMs } from '../src/client/fiscal-printer.js';
+import { MockTransport, type MockHandler } from '../src/transports/mock.transport.js';
+import { CustomFiscalError, CustomOperationNotAllowedError } from '../src/errors.js';
+import { formatQty, formatSinglePrice } from '../src/utils/formatters.js';
 
 /** Crea una stampante con MockTransport e registra (comando, timeout) di ogni executeCommand. */
 function setup(handler?: MockHandler, opts: Record<string, unknown> = {}) {
   const mock = new MockTransport(handler);
   const printer = new CustomFiscalPrinter(mock, { statusPolling: false, identifyOnConnect: false, pendingOperationDelayMs: 0, headerLineDelayMs: 0, documentStateChecks: false, ...opts });
-  const calls: Array<[string, number]> = [];
+  const calls: [string, number][] = [];
   const orig = printer.executeCommand.bind(printer);
-  printer.executeCommand = async (command: string, timeoutMs: number = 8000) => {
+  // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- il default 8000 e' parte del contratto: i chiamanti interni omettono timeoutMs
+  printer.executeCommand = async (command: string, timeoutMs = 8000) => {
     if (command !== '1109') calls.push([command, timeoutMs]); // 1109: controllo stato di setDate/setHeaderLine
     return orig(command, timeoutMs);
   };
@@ -52,7 +53,7 @@ describe('Item 1: reso/annullo (beginFiscalReceipt RTDocType 1/2)', () => {
     r.calls.length = 0;
     return r;
   }
-  const rtCalls = (calls: Array<[string, number]>) => calls.filter((c) => c[0].startsWith('7101'));
+  const rtCalls = (calls: [string, number][]) => calls.filter((c) => c[0].startsWith('7101'));
 
   it('reso: ASK sempre con 0 (anche con noPreview), PERFORM 8/1, timeout 90 s; il documento resta aperto', async () => {
     const { printer, calls } = await rtSetup((cmd) => (cmd.startsWith('7101') ? { data: '1' } : { data: '' }));
@@ -80,7 +81,7 @@ describe('Item 1: reso/annullo (beginFiscalReceipt RTDocType 1/2)', () => {
     const { printer, calls } = await rtSetup((cmd) => (cmd.startsWith('7101') ? { data: '2' } : { data: '' }));
     await assert.rejects(
       printer.printRefundReceipt({ docRef, deviceSerial: 'X' }),
-      (e: any) => e instanceof CustomOperationNotAllowedError && e.jposCode === 106 && /non consentita/.test(e.message)
+      (e: any) => e instanceof CustomOperationNotAllowedError && e.jposCode === 106 && e.message.includes('non consentita')
     );
     assert.strictEqual(rtCalls(calls).length, 1);
     assert.strictEqual(printer.getDocumentState().fiscalOpen, false); // stato azzerato (resetGlobalValues)
@@ -139,7 +140,7 @@ describe('Item 1: reso/annullo (beginFiscalReceipt RTDocType 1/2)', () => {
     assert.deepStrictEqual(r2, { emitted: true, documentOpen: false });
     assert.strictEqual(c.printer.getDocumentState().fiscalOpen, false);
     assert.strictEqual(c.printer.getDocumentState().paymentStarted, false);
-    assert.strictEqual(c.calls[c.calls.length - 1][0].startsWith('7101A'), true); // niente tail dopo il completamento
+    assert.strictEqual(c.calls[c.calls.length - 1]![0].startsWith('7101A'), true); // niente tail dopo il completamento
 
     const o = await rtSetup((cmd) => (cmd.startsWith('7101') ? { data: '2' } : { data: '' }));
     await assert.rejects(o.printer.printVoidReceipt({ docRef, deviceSerial: 'X' }), CustomOperationNotAllowedError);
@@ -149,11 +150,11 @@ describe('Item 1: reso/annullo (beginFiscalReceipt RTDocType 1/2)', () => {
   it('deviceSerial: massimo 11 caratteri, lunghezza reale', async () => {
     const { printer, calls } = await rtSetup((cmd) => (cmd.startsWith('7101') ? { data: '0' } : { data: '' }));
     await printer.printRefundReceipt({ docRef, deviceSerial: 'ABCDEFGHIJKLMNOP' });
-    assert.strictEqual(rtCalls(calls)[0][0], base + '0' + '11ABCDEFGHIJK');
+    assert.strictEqual(rtCalls(calls)[0]![0], base + '0' + '11ABCDEFGHIJK');
     await printer.resetPrinter();
     calls.length = 0;
     await printer.printVoidReceipt({ docRef, deviceSerial: 'AB' });
-    assert.strictEqual(rtCalls(calls)[0][0], '7101A00010002150523' + '0' + '02AB');
+    assert.strictEqual(rtCalls(calls)[0]![0], '7101A00010002150523' + '0' + '02AB');
   });
 
   it('policy strict: ERR05 sul reso e\' un CustomFiscalError (nessuna ispezione Java)', async () => {
@@ -209,7 +210,7 @@ describe('Item 2/10: identificazione (ReadPrinterModel / ReadRTLogicalStatus) e 
     const b = setup(rxHandler(RT_NOT_IN_SERVICE));
     await b.printer.connect();
     await b.printer.endFiscalReceipt();
-    assert.strictEqual(b.calls[b.calls.length - 2][0], '3011');
+    assert.strictEqual(b.calls[b.calls.length - 2]![0], '3011');
     assert.strictEqual(b.printer.getCapabilities().rtMode, 2);
   });
 
@@ -220,7 +221,7 @@ describe('Item 2/10: identificazione (ReadPrinterModel / ReadRTLogicalStatus) e 
     );
     await printer.connect();
     await printer.endFiscalReceipt();
-    assert.strictEqual(calls[calls.length - 2][0], '3011');
+    assert.strictEqual(calls[calls.length - 2]![0], '3011');
     const caps = printer.getCapabilities();
     assert.strictEqual(caps.rxPrinter, false);
     assert.strictEqual(caps.printerArch, 2);
@@ -288,6 +289,7 @@ describe('Item 2/10: identificazione (ReadPrinterModel / ReadRTLogicalStatus) e 
     assert.deepStrictEqual(calls[0], ['1511', 10000]);
     assert.strictEqual(rt.isRT, true);
     assert.strictEqual(rt.inService, true);
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- il test verifica l'alias deprecato rtMode (parita' Java)
     assert.strictEqual(rt.rtMode, 3);
     assert.strictEqual(rt.trainingMode, true);
     assert.strictEqual(rt.serialRt, 'S');
@@ -310,6 +312,7 @@ describe('Item 2/10: identificazione (ReadPrinterModel / ReadRTLogicalStatus) e 
       const rt = await printer.getRTStatus();
       assert.strictEqual(rt.isRT, false);
       assert.strictEqual(rt.inService, false);
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- il test verifica l'alias deprecato rtMode (parita' Java)
       assert.strictEqual(rt.rtMode, 0);
     }
     const n = setup((cmd) => (cmd === '1511' ? { data: RT_NOT_IN_SERVICE } : { data: '' }));
@@ -317,6 +320,7 @@ describe('Item 2/10: identificazione (ReadPrinterModel / ReadRTLogicalStatus) e 
     const rt = await n.printer.getRTStatus();
     assert.strictEqual(rt.isRT, true);
     assert.strictEqual(rt.inService, false);
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- il test verifica l'alias deprecato rtMode (parita' Java)
     assert.strictEqual(rt.rtMode, 2);
     assert.strictEqual(rt.trainingMode, false);
   });
@@ -383,7 +387,7 @@ describe('Item 4: setDate', () => {
       ['20010503241407', 8000],
       ['20010503241407', 8000]
     ]);
-    assert.strictEqual(calls[0][0].length, 14); // '2001' + 10
+    assert.strictEqual(calls[0]![0].length, 14); // '2001' + 10
     await assert.rejects(printer.setDate('0503'), RangeError);
     await assert.rejects(printer.setDate(new Date('x')), RangeError);
   });
@@ -503,12 +507,12 @@ describe('Item 6/8: printRecItem reparto/IVA e riga di dettaglio 3002', () => {
   });
 
   it('formatQty / formatSinglePrice: port dei formatter Java', () => {
-    const cases: Array<[number, string]> = [
+    const cases: [number, string][] = [
       [1000, '1'], [1500, '1,5'], [1250, '1,25'], [1050, '1,05'], [5, '0,005'], [10, '0,01'], [100, '0,1'],
       [50, '0,05'], [12345, '12,345'], [10000, '10'], [20500, '20,5'], [999, '0,999'], [3000, '3']
     ];
     for (const [q, out] of cases) assert.strictEqual(formatQty(q), out, String(q));
-    const prices: Array<[number, string]> = [[200, '2,00'], [5, '0,05'], [0, '0,00'], [50, '0,50'], [12345, '123,45'], [99, '0,99']];
+    const prices: [number, string][] = [[200, '2,00'], [5, '0,05'], [0, '0,00'], [50, '0,50'], [12345, '123,45'], [99, '0,99']];
     for (const [c, out] of prices) assert.strictEqual(formatSinglePrice(c), out, String(c));
   });
 });
@@ -533,7 +537,7 @@ describe('Item 7: printRecItemAdjustment', () => {
     await b.printer.connect();
     await b.printer.printRecItemAdjustment({ type: 'DISCOUNT', description: 'Sconto', amountInCents: 100 });
     assert.strictEqual(
-      b.calls[b.calls.length - 1][0],
+      b.calls[b.calls.length - 1]![0],
       '33013' + '000001000' + '000' + '06Sconto' + '000000100' + '1'
     ); // PrinterArch 3: reparto 000
   });
@@ -542,7 +546,7 @@ describe('Item 7: printRecItemAdjustment', () => {
     const a = setup(undefined, { autoIdentify: false });
     await a.printer.connect();
     await a.printer.printRecItemAdjustment({ type: 'DISCOUNT', description: 'x'.repeat(30), amountInCents: 1 });
-    assert.strictEqual(a.calls[0][0], '33013' + '000001000' + '001' + '22' + 'x'.repeat(22) + '000000001' + '1');
+    assert.strictEqual(a.calls[0]![0], '33013' + '000001000' + '001' + '22' + 'x'.repeat(22) + '000000001' + '1');
     await assert.rejects(
       a.printer.printRecItemAdjustment({ type: 'DISCOUNT', description: 'x', amountInCents: 1, department: 2, vatRate: 1 }),
       RangeError

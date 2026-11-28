@@ -22,6 +22,11 @@ Thumbs.db
 # Environment variables
 .env
 .env.local
+.env.*
+!.env.example
 
 # Test coverage
 coverage/
+
+# Package tarballs (npm pack)
+*.tgz

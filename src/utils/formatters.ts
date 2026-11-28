@@ -18,14 +18,15 @@ export function replaceEuroCharacter(text: string): string {
  * - RangeError se resta un carattere fuori da 0x20-0xFF, oppure nel range di controllo 0x7F-0x9F
  *   (a parte lo 0x7F prodotto dall'Euro). Impedisce l'iniezione di byte STX/ETX/controllo nel frame.
  */
-export function sanitizeText(text: string, fieldName: string = 'testo'): string {
+export function sanitizeText(text: string, fieldName = 'testo'): string {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- guardia runtime per chiamanti JS (il tipo dichiarato esclude null/undefined)
   if (text === undefined || text === null) return '';
   if (typeof text !== 'string') {
     throw new RangeError(`${fieldName}: deve essere una stringa`);
   }
   let out = '';
   for (const ch of text) {
-    const cp = ch.codePointAt(0)!;
+    const cp = ch.codePointAt(0) ?? 0;
     if (cp === 0x20ac) {
       out += '\x7F';
     } else if (cp === 0x2018 || cp === 0x2019 || cp === 0x201a || cp === 0x201b) {
@@ -79,7 +80,7 @@ export function formatPrice(cents: number): string {
  * Es: 0.5 -> 500  -> "000000500"
  * @throws {RangeError} se non finita, <= 0 o se il risultato non entra in 9 cifre.
  */
-export function formatQuantity(quantity: number = 1): string {
+export function formatQuantity(quantity = 1): string {
   if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) {
     throw new RangeError(`Quantità: deve essere un numero finito > 0 (ricevuto ${quantity})`);
   }
@@ -95,7 +96,7 @@ export function formatQuantity(quantity: number = 1): string {
  * Es: 0 -> "000", 1 -> "001"
  * @throws {RangeError} se non è un intero 0..999.
  */
-export function formatDepartment(dept: number = 0): string {
+export function formatDepartment(dept = 0): string {
   assertIntRange(dept, 0, 999, 'Reparto');
   return dept.toString().padStart(3, '0');
 }
@@ -104,7 +105,7 @@ export function formatDepartment(dept: number = 0): string {
  * Formatta l'aliquota IVA per il protocollo (1..9).
  * @throws {RangeError} se non è un intero 1..9.
  */
-export function formatVat(vat: number = 1): string {
+export function formatVat(vat = 1): string {
   assertIntRange(vat, 1, 9, 'Aliquota IVA');
   return vat.toString();
 }
@@ -114,7 +115,7 @@ export function formatVat(vat: number = 1): string {
  * [lunghezza a 2 cifre] + [testo paddato con spazi fino a maxLen]
  * Es: "Pane" (maxLen 22) -> "22Pane                  "
  */
-export function formatDescription(text: string, maxLen: number = 22): string {
+export function formatDescription(text: string, maxLen = 22): string {
   const cleaned = sanitizeText(text || '');
   const truncated = cleaned.substring(0, maxLen);
   const padded = truncated.padEnd(maxLen, ' ');
@@ -126,7 +127,7 @@ export function formatDescription(text: string, maxLen: number = 22): string {
  * Formatta una stringa a lunghezza dinamica (non paddata) preceduta dalla sua lunghezza.
  * Es: "Contanti" -> "08Contanti"
  */
-export function formatDynamicDescription(text: string, maxLen: number = 22): string {
+export function formatDynamicDescription(text: string, maxLen = 22): string {
   const cleaned = sanitizeText(text || '');
   const truncated = cleaned.substring(0, maxLen);
   const lenStr = truncated.length.toString().padStart(2, '0');
@@ -159,7 +160,7 @@ export function formatDateDDMMYY(date: Date | string): string {
  * Es: 1 -> "0001"
  * @throws {RangeError} se non è un intero non negativo (o stringa di sole cifre) che entra in `digits`.
  */
-export function formatNumberPad(num: number | string, digits: number): string {
+export function formatNumberPad(num: number | string | undefined, digits: number): string {
   let n: string;
   if (typeof num === 'number') {
     if (!Number.isInteger(num) || num < 0) {

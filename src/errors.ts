@@ -33,7 +33,7 @@ const INFO_ILLEGAL: ErrorInfo = { kind: 'ILLEGAL', description: 'Comando o param
 const INFO_STATE: ErrorInfo = { kind: 'WRONG_STATE', description: 'Stato della stampante non valido per il comando richiesto' };
 const INFO_DATE: ErrorInfo = { kind: 'BAD_DATE', description: 'Data o ora non valida' };
 
-const entries: Array<[number[], ErrorInfo]> = [
+const entries: [number[], ErrorInfo][] = [
   [[2, 6, 15, 18, 19, 65, 66, 67, 68], INFO_TECH],
   [[3, 5, 9, 24, 25, 30, 31, 32, 33, 35, 36, 40, 52, 53, 57], INFO_ILLEGAL],
   [[4, 54, 55], INFO_STATE],
@@ -61,7 +61,7 @@ const DEFAULT_INFO: ErrorInfo = INFO_STATE;
 
 export const CUSTOM_ERROR_DESCRIPTIONS: Record<number, string> = Object.fromEntries(
   Object.entries(ERROR_INFO).map(([code, info]) => [Number(code), info.description])
-) as Record<number, string>;
+);
 CUSTOM_ERROR_DESCRIPTIONS[99] = 'Errore esteso interno (richiede lettura codice esteso)';
 
 /** Restituisce la categoria tipizzata per un codice errore Custom. */
@@ -80,6 +80,8 @@ export class CustomFiscalError extends Error {
   public readonly retryable: boolean;
 
   constructor(code: number, rawError: string, command?: string, extendedCode?: number) {
+    // `||` voluto: una descrizione vuota ricade comunque sul messaggio generico
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     const desc = CUSTOM_ERROR_DESCRIPTIONS[code] || `Errore stampante fiscale Custom: ${code}`;
     super(extendedCode ? `${desc} [Codice esteso: ${extendedCode}]` : desc);
     this.name = 'CustomFiscalError';
@@ -115,11 +117,14 @@ export class CustomProtocolError extends Error {
   public readonly rawData?: string | Buffer;
   /** Vedi `CustomConnectionError.sent`; valorizzato dal client sugli errori di uno scambio comando/risposta. */
   public sent?: boolean;
+  /** Se la stampante risponde con l'altro protocollo: valore di `protocol` da impostare. */
+  public readonly suggestedProtocol?: 'custom' | 'custom-dll';
 
-  constructor(message: string, rawData?: string | Buffer) {
+  constructor(message: string, rawData?: string | Buffer, suggestedProtocol?: 'custom' | 'custom-dll') {
     super(message);
     this.name = 'CustomProtocolError';
     this.rawData = rawData;
+    this.suggestedProtocol = suggestedProtocol;
   }
 }
 
@@ -152,7 +157,7 @@ export class CustomOperationNotAllowedError extends Error {
   public readonly extendedJposCode?: number;
   public readonly command?: string;
 
-  constructor(message: string = 'Operazione non consentita', command?: string, jposCode: number = 106, extendedJposCode?: number) {
+  constructor(message = 'Operazione non consentita', command?: string, jposCode = 106, extendedJposCode?: number) {
     super(message);
     this.name = 'CustomOperationNotAllowedError';
     this.command = command;

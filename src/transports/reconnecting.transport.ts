@@ -1,5 +1,5 @@
-import { ITransport } from './transport.interface';
-import { CustomTimeoutError } from '../errors';
+import { type ITransport, type ReadRequest } from './transport.interface.js';
+import { CustomTimeoutError } from '../errors.js';
 
 export interface ReconnectOptions {
   /** Attesa iniziale tra due tentativi, in ms (default: 500; raddoppia a ogni tentativo, con jitter). */
@@ -82,9 +82,9 @@ export class ReconnectingTransport implements ITransport {
     return this.inner.write(data);
   }
 
-  async read(timeoutMs: number): Promise<Buffer> {
+  async read(timeoutMs: number, request?: ReadRequest): Promise<Buffer> {
     try {
-      return await this.inner.read(timeoutMs);
+      return await this.inner.read(timeoutMs, request);
     } catch (e) {
       if (e instanceof CustomTimeoutError) this.stale = true;
       throw e;

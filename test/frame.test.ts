@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
-import { calculateChecksum, buildFrame, parseResponse } from '../src/protocol/frame';
+import { calculateChecksum, buildFrame, parseResponse } from '../src/protocol/frame.js';
 
 describe('Protocol Frame test', () => {
   it('calculateChecksum calcola la somma modulo 100 corretta', () => {

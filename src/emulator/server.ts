@@ -1,7 +1,7 @@
 import * as net from 'net';
-import { calculateChecksum, parseRequest } from '../protocol/frame';
-import { EmulatedPrinter, EmulatorOptions } from './emulator';
-import { replyFrame } from './transport';
+import { calculateChecksum, parseRequest } from '../protocol/frame.js';
+import { EmulatedPrinter, type EmulatorOptions } from './emulator.js';
+import { replyBytes } from './transport.js';
 
 export interface EmulatorServerOptions {
   /** Default 127.0.0.1: l'emulatore non ha autenticazione, non va esposto. */
@@ -19,6 +19,8 @@ export interface EmulatorServer {
   /** Frame ricevuti con checksum errato: la stampante vera non li eseguirebbe. Sono ignorati. */
   readonly badFrames: string[];
   connections(): number;
+  /** Connessioni accettate dall'avvio (comprese quelle già chiuse): permette di verificare una riconnessione. */
+  acceptedConnections(): number;
   close(): Promise<void>;
 }
 
@@ -32,9 +34,11 @@ export async function startEmulatorServer(
   const sockets = new Set<net.Socket>();
   const timers = new Set<NodeJS.Timeout>();
   const badFrames: string[] = [];
+  let accepted = 0;
 
   const server = net.createServer((socket) => {
     sockets.add(socket);
+    accepted++;
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => undefined);
     let pending = Buffer.alloc(0);
@@ -57,16 +61,30 @@ export async function startEmulatorServer(
         const request = parseRequest(frame);
         options.onCommand?.(request.command);
         const reply = printer.handle(request.command);
-        const bytes = replyFrame(reply, request.counter);
+        const bytes = replyBytes(printer.protocol, reply, request);
         const delivery = reply.delivery ?? 'normal';
-        if (delivery === 'normal') socket.write(bytes);
+        // `split-reply`: la risposta parte in due scritture separate da una pausa
+        const send = () => {
+          if (reply.splitMs === undefined || bytes.length < 2) {
+            socket.write(bytes);
+            return;
+          }
+          const half = Math.ceil(bytes.length / 2);
+          socket.write(bytes.subarray(0, half));
+          const timer = setTimeout(() => {
+            timers.delete(timer);
+            if (!socket.destroyed) socket.write(bytes.subarray(half));
+          }, reply.splitMs);
+          timers.add(timer);
+        };
+        if (delivery === 'normal') send();
         else if (delivery === 'close') socket.destroy();
         else if (delivery === 'truncate') {
           socket.write(bytes.subarray(0, Math.ceil(bytes.length / 2)), () => socket.destroy());
         } else if (delivery !== 'silence') {
           const timer = setTimeout(() => {
             timers.delete(timer);
-            if (!socket.destroyed) socket.write(bytes);
+            if (!socket.destroyed) send();
           }, delivery.delayMs);
           timers.add(timer);
         }
@@ -88,10 +106,11 @@ export async function startEmulatorServer(
     port: (server.address() as net.AddressInfo).port,
     badFrames,
     connections: () => sockets.size,
+    acceptedConnections: () => accepted,
     close: async () => {
       timers.forEach(clearTimeout);
       sockets.forEach((s) => s.destroy());
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => server.close(() => { resolve(); }));
     }
   };
 }

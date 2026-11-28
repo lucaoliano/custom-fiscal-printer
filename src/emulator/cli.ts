@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import * as readline from 'readline';
-import { EmulatedPrinter, Fault } from './emulator';
-import { startEmulatorServer } from './server';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { EmulatedPrinter, type Fault } from './emulator.js';
+import { startEmulatorServer } from './server.js';
 
 const USAGE = `Emulatore di registratore telematico Custom (per sviluppo, non è una stampante vera)
 
@@ -10,19 +12,22 @@ Uso: custom-fiscal-emulator [opzioni]
   --host <indirizzo>     default 127.0.0.1 (l'emulatore non ha autenticazione)
   --port <porta>         default 9100
   --model rx|legacy      identificazione della stampante (default rx)
+  --protocol custom|custom-dll
+                         protocollo emulato (default custom; custom-dll = risposte ACK/NAK senza frame)
   --serial <matricola>   matricola dell'RT, 11 caratteri
   --last-z <numero>      ultimo azzeramento Z già fatto (default 0)
   --paper-out            parte con la carta esaurita
   --cover-open           parte con il coperchio aperto
   --fault <prefisso>:<guasto>[:<arg>][*<volte>]
                          guasti: error:<codice> | lose-command | lose-reply | truncate-reply | silence | delay:<ms>
+                                 | split-reply:<ms> | dll-length:<±byte> (solo custom-dll)
                          esempio: --fault 3011:lose-reply   --fault 3004:error:16*3
   --verbose              stampa ogni comando ricevuto
 
 Comandi da tastiera mentre gira: paper-out, paper-ok, cover-open, cover-close, state, fault <come sopra>, quit.`;
 
 export function parseFault(spec: string): { prefix: string; fault: Fault; times: number } {
-  const [body, count] = spec.split('*');
+  const [body = '', count] = spec.split('*');
   const [prefix, kind, arg] = body.split(':');
   const times = count === undefined ? 1 : parseInt(count, 10);
   if (!prefix || !kind || !Number.isInteger(times) || times < 1) throw new Error(`Guasto non valido: ${spec}`);
@@ -36,6 +41,13 @@ export function parseFault(spec: string): { prefix: string; fault: Fault; times:
       return { prefix, fault: { kind, code: number('Codice') }, times };
     case 'delay':
       return { prefix, fault: { kind, ms: number('Ritardo') }, times };
+    case 'split-reply':
+      return { prefix, fault: { kind, ms: number('Pausa') }, times };
+    case 'dll-length': {
+      const delta = Number(arg);
+      if (arg === undefined || !Number.isInteger(delta)) throw new Error(`Differenza di byte non valida in: ${spec}`);
+      return { prefix, fault: { kind, delta }, times };
+    }
     case 'lose-command':
     case 'lose-reply':
     case 'truncate-reply':
@@ -61,9 +73,12 @@ async function main(): Promise<void> {
   }
   const model = value('--model');
   if (model !== undefined && model !== 'rx' && model !== 'legacy') throw new Error('--model: rx oppure legacy');
+  const protocol = value('--protocol');
+  if (protocol !== undefined && protocol !== 'custom' && protocol !== 'custom-dll') throw new Error('--protocol: custom oppure custom-dll');
   const lastZ = value('--last-z');
   const printer = new EmulatedPrinter({
     model,
+    protocol,
     serial: value('--serial'),
     lastZ: lastZ === undefined ? undefined : parseInt(lastZ, 10)
   });
@@ -82,16 +97,16 @@ async function main(): Promise<void> {
   const server = await startEmulatorServer(printer, {
     host: value('--host'),
     port,
-    onCommand: verbose ? (c) => console.log(`RX ${c}`) : undefined
+    onCommand: verbose ? (c) => { console.log(`RX ${c}`); } : undefined
   });
-  console.log(`Emulatore in ascolto su ${server.host}:${server.port} (modello ${model ?? 'rx'})`);
+  console.log(`Emulatore in ascolto su ${server.host}:${server.port} (modello ${model ?? 'rx'}, protocollo ${protocol ?? 'custom'})`);
 
   const stop = async () => {
     await server.close();
     process.exit(0);
   };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  process.on('SIGINT', () => { void stop(); });
+  process.on('SIGTERM', () => { void stop(); });
 
   if (process.stdin.isTTY) {
     readline.createInterface({ input: process.stdin }).on('line', (line) => {
@@ -99,18 +114,18 @@ async function main(): Promise<void> {
       try {
         switch (cmd) {
           case 'paper-out':
-            return printer.setPaper({ empty: true });
+            { printer.setPaper({ empty: true }); return; }
           case 'paper-ok':
-            return printer.setPaper({ empty: false, nearEnd: false });
+            { printer.setPaper({ empty: false, nearEnd: false }); return; }
           case 'cover-open':
-            return printer.setCoverOpen(true);
+            { printer.setCoverOpen(true); return; }
           case 'cover-close':
-            return printer.setCoverOpen(false);
+            { printer.setCoverOpen(false); return; }
           case 'state':
-            return console.log(printer.snapshot());
+            { console.log(printer.snapshot()); return; }
           case 'fault': {
             const { prefix, fault, times } = parseFault(rest.join(' '));
-            return printer.inject(prefix, fault, times);
+            printer.inject(prefix, fault, times); return;
           }
           case 'quit':
             return void stop();
@@ -126,7 +141,18 @@ async function main(): Promise<void> {
   }
 }
 
-if (require.main === module) {
+/** true se il modulo è lanciato direttamente (anche tramite il symlink `bin` di npm), non importato. */
+function isMain(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   main().catch((e: unknown) => {
     console.error((e as Error).message);
     process.exit(1);

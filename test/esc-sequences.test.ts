@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
-import { Esc, parseEscSequenceLine, ESC } from '../src/protocol/esc-sequences';
+import { Esc, parseEscSequenceLine, ESC } from '../src/protocol/esc-sequences.js';
 
 describe('ESC Sequences test', () => {
   it('Esc generator crea sequenze corrette', () => {

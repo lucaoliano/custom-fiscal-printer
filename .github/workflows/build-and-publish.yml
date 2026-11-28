@@ -46,6 +46,9 @@ jobs:
       - name: Compile TypeScript
         run: npm run build
 
+      - name: Lint
+        run: npm run lint
+
       - name: Run test suite
         run: npm test
 

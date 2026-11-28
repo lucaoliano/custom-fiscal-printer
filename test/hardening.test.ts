@@ -1,20 +1,20 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
 import * as net from 'net';
-import { CustomFiscalPrinter } from '../src/client/fiscal-printer';
-import { ITransport } from '../src/transports/transport.interface';
-import { TcpTransport } from '../src/transports/tcp.transport';
-import { MockTransport } from '../src/transports/mock.transport';
-import { FrameBuffer, FrameReader, extractFrame } from '../src/transports/frame-buffer';
-import { buildFrame, parseRequest } from '../src/protocol/frame';
-import { Mutex } from '../src/utils/mutex';
+import { CustomFiscalPrinter } from '../src/client/fiscal-printer.js';
+import { type ITransport } from '../src/transports/transport.interface.js';
+import { TcpTransport } from '../src/transports/tcp.transport.js';
+import { MockTransport } from '../src/transports/mock.transport.js';
+import { FrameBuffer, FrameReader, extractFrame } from '../src/transports/frame-buffer.js';
+import { buildFrame, parseRequest } from '../src/protocol/frame.js';
+import { Mutex } from '../src/utils/mutex.js';
 import {
   CustomFiscalError,
   CustomProtocolError,
   CustomTimeoutError,
   CUSTOM_ERROR_DESCRIPTIONS,
   classifyCustomError
-} from '../src/errors';
+} from '../src/errors.js';
 import {
   sanitizeText,
   formatPrice,
@@ -22,7 +22,7 @@ import {
   formatDepartment,
   formatVat,
   formatNumberPad
-} from '../src/utils/formatters';
+} from '../src/utils/formatters.js';
 
 /** Trasporto finto con risposte ritardate, per testare serializzazione e contatori. */
 class FakeTransport implements ITransport {
@@ -49,7 +49,7 @@ class FakeTransport implements ITransport {
     if (d === null) return;
     // 1010/1011/1012 (stato documento) senza dati: l'eco del comando sarebbe letto come "documento aperto"
     const echo = ['1010', '1011', '1012'].includes(req.command) ? '' : req.command;
-    setTimeout(() => this.deliver(buildFrame('0000' + echo, req.counter)), d);
+    setTimeout(() => { this.deliver(buildFrame('0000' + echo, req.counter)); }, d);
   }
   deliver(b: Buffer) {
     if (this.waiter) {
@@ -166,7 +166,7 @@ describe('Contatore e resync dopo timeout', () => {
     const pr = p.executeCommand('1008', 500);
     await new Promise((r) => setTimeout(r, 10));
     t.deliver(buildFrame('0000STALE', 77)); // contatore diverso
-    setTimeout(() => t.deliver(buildFrame('0000GOOD', 1)), 20); // primo contatore usato = 1
+    setTimeout(() => { t.deliver(buildFrame('0000GOOD', 1)); }, 20); // primo contatore usato = 1
     const r = await pr;
     assert.strictEqual(r.data, 'GOOD');
   });
@@ -399,7 +399,7 @@ describe('Frame buffer e trasporti', () => {
 
   it('FrameBuffer limita la dimensione dell accumulatore', () => {
     const fb = new FrameBuffer(100);
-    assert.throws(() => fb.push(Buffer.concat([Buffer.from([0x02]), Buffer.alloc(200, 0x41)])), CustomProtocolError);
+    assert.throws(() => { fb.push(Buffer.concat([Buffer.from([0x02]), Buffer.alloc(200, 0x41)])); }, CustomProtocolError);
     assert.strictEqual(fb.length, 0);
   });
 
@@ -416,7 +416,7 @@ describe('Frame buffer e trasporti', () => {
     const srv = net.createServer((s) => {
       setTimeout(() => s.destroy(), 30);
     });
-    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => { r(); }));
     const port = (srv.address() as net.AddressInfo).port;
     const t = new TcpTransport('127.0.0.1', port, 5000);
     await t.connect();
@@ -429,7 +429,7 @@ describe('Frame buffer e trasporti', () => {
 
   it('TcpTransport: close() rifiuta le letture pendenti', async () => {
     const srv = net.createServer(() => {});
-    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => { r(); }));
     const port = (srv.address() as net.AddressInfo).port;
     const t = new TcpTransport('127.0.0.1', port, 5000);
     await t.connect();
@@ -447,7 +447,7 @@ describe('Frame buffer e trasporti', () => {
         setTimeout(() => s.write(f.subarray(4)), 20);
       });
     });
-    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => { r(); }));
     const port = (srv.address() as net.AddressInfo).port;
     const p = new CustomFiscalPrinter({ type: 'tcp', host: '127.0.0.1', port }, { statusPolling: false, identifyOnConnect: false });
     await p.connect();
@@ -500,7 +500,8 @@ describe('Attesa operazioni pendenti (1513)', () => {
     const p = new CustomFiscalPrinter(m, { statusPolling: false, identifyOnConnect: false, pendingOperationDelayMs: 0 });
     await p.connect();
     await p.printZReport();
-    assert.deepStrictEqual(m.sentCommands, ['2002', '1513']);
+    // il modello viene rilevato prima dello Z (ramo Fusion): 1013/1014/1511 non fanno parte della verifica
+    assert.deepStrictEqual(m.sentCommands.filter((c) => !['1013', '1014', '1511'].includes(c)), ['2002', '1513']);
   });
 
   it('1513 ripetuto fino a 3 volte solo in caso di errore', async () => {
@@ -509,7 +510,7 @@ describe('Attesa operazioni pendenti (1513)', () => {
     const p = new CustomFiscalPrinter(m, { statusPolling: false, identifyOnConnect: false, pendingOperationDelayMs: 0 });
     await p.connect();
     await p.printZReport();
-    assert.deepStrictEqual(m.sentCommands, ['2002', '1513', '1513', '1513']);
+    assert.deepStrictEqual(m.sentCommands.filter((c) => !['1013', '1014', '1511'].includes(c)), ['2002', '1513', '1513', '1513']);
   });
 
   it('al terzo errore 1513 l\'eccezione viene propagata', async () => {

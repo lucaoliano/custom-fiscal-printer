@@ -1,4 +1,4 @@
-import { BarcodeType } from '../types';
+import { type BarcodeType } from '../types.js';
 
 export const ESC = '\x1B';
 
@@ -28,10 +28,10 @@ export const Esc = {
   alignRight: (text: string) => `${ESC}|rA${text}`,
 
   // Avanzamento carta (Feed)
-  feed: (lines: number = 1) => `${ESC}|${lines}F`,
+  feed: (lines = 1) => `${ESC}|${lines}F`,
 
   // Stampa logo / bitmap residente (indice a 3 cifre sul filo: 3017 / 3026)
-  bitmap: (index: number = 1) => `${ESC}|${index}B`,
+  bitmap: (index = 1) => `${ESC}|${index}B`,
 
   // Barcode: `3023 0 tipo hri 5 lun3 dati` (`3025` nei trailer); `hri` aggiunge il prefisso `{hri:1}`/`{hri:0}`
   barcode: (type: BarcodeType, code: string, options?: EscBarcodeOptions) => {
@@ -119,16 +119,16 @@ export function parseEscSequenceLine(line: string, options: EscParseOptions = {}
       // primo carattere consumato incondizionatamente, poi le cifre
       let param = '';
       if (i < line.length) {
-        param += line[i];
+        param += line.charAt(i);
         i++;
       }
-      while (i < line.length && line[i] >= '0' && line[i] <= '9') {
-        param += line[i];
+      while (i < line.length && line.charAt(i) >= '0' && line.charAt(i) <= '9') {
+        param += line.charAt(i);
         i++;
       }
-      const cmd = line[i] || '';
+      const cmd = line.charAt(i); // '' oltre la fine
       i++;
-      const style = param.length > 0 ? param[param.length - 1] : '';
+      const style = param.charAt(param.length - 1); // '' se param e' vuoto
 
       switch (cmd) {
         case 'C': // Stile font
@@ -205,14 +205,14 @@ export function parseEscSequenceLine(line: string, options: EscParseOptions = {}
           const rawBarcode = isNaN(barcodeLen) ? '' : line.substring(i, i + barcodeLen);
           if (!isNaN(barcodeLen)) i += barcodeLen;
           if (rawBarcode.length > 0) {
-            barcode = { type: rawBarcode[0], data: rawBarcode.substring(1) };
+            barcode = { type: rawBarcode.charAt(0), data: rawBarcode.substring(1) };
             if (mode !== 'customer' && mode !== 'header') ops.push({ kind: 'barcode', type: barcode.type, data: barcode.data });
           }
           break;
         }
       }
     } else {
-      text += line[i];
+      text += line.charAt(i);
       i++;
     }
   }
