@@ -39,20 +39,12 @@ Il modulo implementa direttamente il protocollo Custom a pacchetti (STX/ETX) su 
 
 ## Installazione
 
-Il pacchetto è pubblicato su GitHub Packages. Nel progetto che lo usa, crea un file `.npmrc` con:
-
-```ini
-@lucaoliano:registry=https://npm.pkg.github.com
-```
-
-poi installa:
+Il pacchetto è pubblicato su npm:
 
 ```bash
 npm install @lucaoliano/custom-fiscal-printer
 npm install serialport   # solo se usi la seriale o la USB
 ```
-
-(GitHub Packages richiede l'autenticazione anche per i pacchetti pubblici: serve un token con permesso `read:packages`.)
 
 In alternativa, dal sorgente:
 
@@ -495,6 +487,10 @@ npm test        # test unitari e di integrazione (nessuna stampante necessaria)
 ```
 
 I test usano `MockTransport` e un server TCP locale che simula la stampante.
+
+## Rilascio
+
+Solo per i maintainer. Avvia manualmente da `main` il workflow **Bump Version & Release** (scheda Actions) scegliendo `patch`, `minor` o `major`. Esegue i test, incrementa la versione, pusha il tag, poi pubblica su npm tramite [Trusted Publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, nessun token, provenance allegata in automatico) e crea la GitHub Release. Rilanciarlo è sicuro: una versione già presente su npm viene saltata.
 
 ## Licenza
 

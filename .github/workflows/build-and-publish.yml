@@ -65,14 +65,16 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  publish-github-packages:
-    name: Publish to GitHub Packages
+  publish-npm:
+    name: Publish to npm
     needs: test-and-build
     if: inputs.tag_name != '' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    # id-token: write abilita l'OIDC per npm Trusted Publishing (nessun token).
+    # Se il workflow e' chiamato via workflow_call, anche il chiamante deve concederlo.
     permissions:
       contents: read
-      packages: write
+      id-token: write
 
     steps:
       - name: Download package artifact
@@ -80,17 +82,28 @@ jobs:
         with:
           name: npm-tarball
 
+      # Trusted Publishing richiede npm >= 11.5.1 e Node >= 22.14; Node 24 include npm 11
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
-          registry-url: 'https://npm.pkg.github.com'
-          scope: '@lucaoliano'
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
 
-      - name: Publish to GitHub Packages
-        run: npm publish *.tgz
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check npm version
+        run: |
+          npm --version
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); if (a<11 || (a===11 && (b<5 || (b===5 && c<1)))) { console.error('npm >= 11.5.1 richiesto per Trusted Publishing'); process.exit(1); }" "$(npm --version)"
+
+      - name: Publish to npm (skip if already published)
+        run: |
+          TARBALL=$(ls ./*.tgz | head -n 1)
+          NAME=$(tar -xOzf "$TARBALL" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).name")
+          VERSION=$(tar -xOzf "$TARBALL" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+          if [ -n "$(npm view "$NAME@$VERSION" version 2>/dev/null)" ]; then
+            echo "$NAME@$VERSION e' gia' su npmjs: publish saltato."
+          else
+            npm publish "$TARBALL" --access public
+          fi
 
   create-github-release:
     name: Create GitHub Release
@@ -106,11 +119,16 @@ jobs:
         with:
           name: npm-tarball
 
-      - name: Attach tarball to GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: "*.tgz"
-          tag_name: ${{ inputs.tag_name || github.ref_name }}
-          generate_release_notes: true
+      # Idempotente: se la release esiste gia' non si rigenerano le note
+      # (evita la riga "Full Changelog" duplicata); si ricarica solo il tarball.
+      - name: Create release or attach tarball
+        run: |
+          TAG="${{ inputs.tag_name || github.ref_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ./*.tgz --clobber
+          else
+            gh release create "$TAG" ./*.tgz --verify-tag --title "$TAG" --generate-notes
+          fi
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}

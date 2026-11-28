@@ -39,20 +39,12 @@ The module speaks Custom's packet protocol (STX/ETX) directly over TCP or serial
 
 ## Installation
 
-The package is published on GitHub Packages. In the consuming project, create an `.npmrc` file containing:
-
-```ini
-@lucaoliano:registry=https://npm.pkg.github.com
-```
-
-then install:
+The package is published on npm:
 
 ```bash
 npm install @lucaoliano/custom-fiscal-printer
 npm install serialport   # only if you use serial or USB
 ```
-
-(GitHub Packages requires authentication even for public packages: you need a token with the `read:packages` scope.)
 
 Or build from source:
 
@@ -495,6 +487,10 @@ npm test        # unit and integration tests (no printer needed)
 ```
 
 The tests use `MockTransport` and a local TCP server that simulates the printer.
+
+## Releasing
+
+Maintainers only. Run the **Bump Version & Release** workflow manually from `main` (Actions tab) and choose `patch`, `minor` or `major`. It tests, bumps the version, pushes the tag, then publishes to npm through [Trusted Publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, no tokens, provenance attached automatically) and creates the GitHub Release. Re-running is safe: a version already on npm is skipped.
 
 ## License
 

@@ -15,7 +15,6 @@ on:
 
 permissions:
   contents: write
-  packages: write
 
 # Evita che due rilasci avviati insieme si contendano versione e tag
 concurrency:
@@ -63,9 +62,15 @@ jobs:
           git push origin HEAD --follow-tags
           echo "new_tag=$NEW_TAG" >> $GITHUB_OUTPUT
 
+  # Questo file (bump-version.yml) e' il workflow da registrare come Trusted Publisher
+  # su npmjs.com: con workflow_call npm valida il workflow chiamante.
   trigger-build-and-publish:
     name: Call Build and Publish
     needs: bump-and-tag
+    # id-token solo qui: serve al publish npm (Trusted Publishing) nel workflow chiamato
+    permissions:
+      contents: write
+      id-token: write
     uses: ./.github/workflows/build-and-publish.yml
     with:
       tag_name: ${{ needs.bump-and-tag.outputs.new_tag }}
